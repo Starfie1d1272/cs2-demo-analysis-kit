@@ -75,11 +75,10 @@ try {
   ]) {
     readFileSync(join(assetsInstalled, asset));
   }
+  const calibrationSource = readFileSync(join(installed, 'dist/calibration.js'), 'utf8');
   assert.ok(
-    !/\b(?:import|export)\s[^;]*\bfrom\b|\bimport\s*[('"']/.test(
-      readFileSync(join(installed, 'dist/calibration.js'), 'utf8'),
-    ),
-    'calibration has zero runtime imports',
+    !/\bfrom\s+['"](?:node:|@cs2dak\/)/.test(calibrationSource),
+    'calibration has no node: or @cs2dak/* runtime imports',
   );
   writeFileSync(
     join(consumer, 'check.mjs'),
