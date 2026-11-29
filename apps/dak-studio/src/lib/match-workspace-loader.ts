@@ -1,7 +1,7 @@
-import { getMapCalibration, hasLowerLevel } from '@cs2dak/maps/calibration';
 import { analyzeMatchWorkspace } from '@cs2dak/pipeline';
 import type { MatchWorkspaceModel } from '@cs2dak/presentation';
 import { getDemoPackage } from './library';
+import { resolveStudioMapAssets } from './radar-assets';
 
 /**
  * 单场工作台 model 懒算：从 ZIP 重建 pkg 再构 workspace。
@@ -10,12 +10,9 @@ import { getDemoPackage } from './library';
  */
 export async function loadMatchWorkspaceModel(demoId: string): Promise<MatchWorkspaceModel> {
   const pkg = await getDemoPackage(demoId);
-  const calibration = getMapCalibration(pkg.match.mapName);
+  const mapAssets = await resolveStudioMapAssets(pkg.match.mapName);
   return analyzeMatchWorkspace(pkg, {
-    radarImageUrl: calibration ? `./maps/radars/${pkg.match.mapName}.png` : null,
-    lowerRadarImageUrl:
-      calibration && hasLowerLevel(calibration)
-        ? `./maps/radars/${pkg.match.mapName}_lower.png`
-        : null,
+    radarImageUrl: mapAssets.upperUrl,
+    lowerRadarImageUrl: mapAssets.lowerUrl,
   });
 }

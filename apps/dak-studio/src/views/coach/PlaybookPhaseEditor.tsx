@@ -1,22 +1,29 @@
 import { useEffect, useState } from 'react';
-import { getMapCalibration, hasLowerLevel } from '@cs2dak/maps/calibration';
+import { getMapCalibration } from '@cs2dak/maps/calibration';
 import { MapAnnotationCanvas } from '@cs2dak/react';
 import type { CoachMarker, CoachPhase, CoachPlaybookDraft } from '../../lib/coach-playbook';
+import { useStudioMapAssets } from '../../lib/radar-assets';
 
 export function playbookMap(name: string) {
   const calibration = getMapCalibration(name);
   return {
     name,
     calibrated: !!calibration,
-    radarImageUrl: calibration ? `./maps/radars/${name}.png` : null,
-    lowerRadarImageUrl:
-      calibration && hasLowerLevel(calibration) ? `./maps/radars/${name}_lower.png` : null,
+    radarImageUrl: null as string | null,
+    lowerRadarImageUrl: null as string | null,
   };
 }
 export function usePlaybookMap(name: string) {
-  const candidate = playbookMap(name);
-  const [loaded, setLoaded] = useState<{ name: string; upper: boolean; lower: boolean }>({
-    name: '',
+  const calibration = getMapCalibration(name);
+  const mapAssets = useStudioMapAssets(name);
+  const [loaded, setLoaded] = useState<{
+    upperUrl: string | null;
+    lowerUrl: string | null;
+    upper: boolean;
+    lower: boolean;
+  }>({
+    upperUrl: null,
+    lowerUrl: null,
     upper: false,
     lower: false,
   });
@@ -30,19 +37,29 @@ export function usePlaybookMap(name: string) {
         image.onerror = () => resolve(false);
         image.src = url;
       });
-    void Promise.all([probe(candidate.radarImageUrl), probe(candidate.lowerRadarImageUrl)]).then(
+    void Promise.all([probe(mapAssets.upperUrl), probe(mapAssets.lowerUrl)]).then(
       ([upper, lower]) => {
-        if (live) setLoaded({ name, upper, lower });
+        if (live) {
+          setLoaded({
+            upperUrl: mapAssets.upperUrl,
+            lowerUrl: mapAssets.lowerUrl,
+            upper,
+            lower,
+          });
+        }
       },
     );
     return () => {
       live = false;
     };
-  }, [name]);
+  }, [mapAssets.upperUrl, mapAssets.lowerUrl]);
   return {
-    ...candidate,
-    radarImageUrl: loaded.name === name && loaded.upper ? candidate.radarImageUrl : null,
-    lowerRadarImageUrl: loaded.name === name && loaded.lower ? candidate.lowerRadarImageUrl : null,
+    name,
+    calibrated: !!calibration,
+    radarImageUrl:
+      loaded.upperUrl === mapAssets.upperUrl && loaded.upper ? mapAssets.upperUrl : null,
+    lowerRadarImageUrl:
+      loaded.lowerUrl === mapAssets.lowerUrl && loaded.lower ? mapAssets.lowerUrl : null,
   };
 }
 export function PlaybookPhaseEditor({

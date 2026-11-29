@@ -29,6 +29,9 @@
   "sideEffects": false,
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@cs2-toolkit/game-data": "0.1.1"
+  },
   "scripts": {
     "build": "node ../../scripts/build-public-package.mjs"
   }

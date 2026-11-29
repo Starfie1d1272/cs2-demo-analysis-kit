@@ -1,3 +1,13 @@
+import {
+  classifyMapLayer,
+  getLatestSnapshot,
+  getMap,
+  normalizedToReferencePixel,
+  worldToNormalized,
+  type GameDataSnapshot,
+  type MapDefinition,
+} from '@cs2-toolkit/game-data';
+
 /** Pure overview calibration: no runtime imports or spatial assets. */
 export interface MapCalibration {
   mapName: string;
@@ -17,42 +27,57 @@ export interface RadarPoint {
 /** Dataset revision; metadata changes invalidate cached radar fields. */
 export const MAP_CALIBRATION_VERSION = '2';
 
-export const MAP_CALIBRATIONS: Record<string, MapCalibration> = {
-  de_mirage: { mapName: 'de_mirage', posX: -3230, posY: 1713, scale: 5, radarSize: 1024 },
-  de_dust2: { mapName: 'de_dust2', posX: -2476, posY: 3239, scale: 4.4, radarSize: 1024 },
-  de_inferno: { mapName: 'de_inferno', posX: -2087, posY: 3870, scale: 4.9, radarSize: 1024 },
-  de_anubis: { mapName: 'de_anubis', posX: -2796, posY: 3328, scale: 5.22, radarSize: 1024 },
-  de_nuke: {
-    mapName: 'de_nuke',
-    posX: -3453,
-    posY: 2887,
-    scale: 7,
-    radarSize: 1024,
-    lowerLevelMaxUnits: -495,
-  },
-  de_ancient: { mapName: 'de_ancient', posX: -2953, posY: 2164, scale: 5, radarSize: 1024 },
-  de_vertigo: {
-    mapName: 'de_vertigo',
-    posX: -3168,
-    posY: 1762,
-    scale: 4,
-    radarSize: 1024,
-    lowerLevelMaxUnits: 11700,
-  },
-  de_train: {
-    mapName: 'de_train',
-    posX: -2308,
-    posY: 2078,
-    scale: 4.082077,
-    radarSize: 1024,
-    lowerLevelMaxUnits: -50,
-  },
-  de_overpass: { mapName: 'de_overpass', posX: -4831, posY: 1781, scale: 5.2, radarSize: 1024 },
-  de_cache: { mapName: 'de_cache', posX: -2000, posY: 3250, scale: 5.5, radarSize: 1024 },
-};
+const STANDARD_CALIBRATION_MAPS = [
+  'de_mirage',
+  'de_dust2',
+  'de_inferno',
+  'de_anubis',
+  'de_nuke',
+  'de_ancient',
+  'de_vertigo',
+  'de_train',
+  'de_overpass',
+  'de_cache',
+] as const;
 
-export function getMapCalibration(mapName: string): MapCalibration | null {
-  return MAP_CALIBRATIONS[mapName] ?? null;
+function toMapCalibration(def: MapDefinition): MapCalibration {
+  return {
+    mapName: def.id,
+    posX: def.calibration.posX,
+    posY: def.calibration.posY,
+    scale: def.calibration.scale,
+    radarSize: def.calibration.referenceSize,
+    ...(def.calibration.splitZ != null ? { lowerLevelMaxUnits: def.calibration.splitZ } : {}),
+  };
+}
+
+export function getMapDefinition(
+  mapName: string,
+  snapshot: GameDataSnapshot = getLatestSnapshot(),
+): MapDefinition | null {
+  return getMap(snapshot, mapName);
+}
+
+export function getCalibrationSha256(
+  mapName: string,
+  snapshot: GameDataSnapshot = getLatestSnapshot(),
+): string | null {
+  return getMap(snapshot, mapName)?.calibration.calibrationSha256 ?? null;
+}
+
+export const MAP_CALIBRATIONS: Record<string, MapCalibration> = Object.fromEntries(
+  STANDARD_CALIBRATION_MAPS.flatMap((mapName) => {
+    const def = getMapDefinition(mapName);
+    return def ? [[mapName, toMapCalibration(def)] as const] : [];
+  }),
+);
+
+export function getMapCalibration(
+  mapName: string,
+  snapshot?: GameDataSnapshot,
+): MapCalibration | null {
+  const def = getMapDefinition(mapName, snapshot);
+  return def ? toMapCalibration(def) : null;
 }
 
 export type MapLevel = 'upper' | 'lower';
@@ -64,22 +89,33 @@ export function hasLowerLevel(calibration: MapCalibration): boolean {
 
 /** 按 z 高度判定实体属于上层还是下层；单层地图恒为 "upper"。 */
 export function levelAt(z: number, calibration: MapCalibration): MapLevel {
-  if (calibration.lowerLevelMaxUnits == null) return 'upper';
-  return z < calibration.lowerLevelMaxUnits ? 'lower' : 'upper';
+  return classifyMapLayer(z, { splitZ: calibration.lowerLevelMaxUnits ?? null }) === 'lower'
+    ? 'lower'
+    : 'upper';
 }
 
 export function worldToRadar(
   point: { x: number; y: number },
   calibration: MapCalibration,
 ): RadarPoint {
-  const x = (point.x - calibration.posX) / calibration.scale;
-  const y = (calibration.posY - point.y) / calibration.scale;
+  const pt = normalizedToReferencePixel(
+    worldToNormalized(point, {
+      posX: calibration.posX,
+      posY: calibration.posY,
+      scale: calibration.scale,
+      referenceSize: calibration.radarSize,
+    }),
+    { referenceSize: calibration.radarSize },
+  );
   const pad = 96;
 
   return {
-    x,
-    y,
+    x: pt.x,
+    y: pt.y,
     outOfBounds:
-      x < -pad || x > calibration.radarSize + pad || y < -pad || y > calibration.radarSize + pad,
+      pt.x < -pad ||
+      pt.x > calibration.radarSize + pad ||
+      pt.y < -pad ||
+      pt.y > calibration.radarSize + pad,
   };
 }

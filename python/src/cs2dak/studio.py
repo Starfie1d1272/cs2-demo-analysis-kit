@@ -355,7 +355,7 @@ class _StudioStaticHandler(SimpleHTTPRequestHandler):
         elif (
             path.startswith("/tris/")
             or path.startswith("/bundled-events/")
-            or path.startswith("/maps/radars/")
+            or (path.startswith("/vendor/cs2-assets/") and not path.endswith("/manifest.json"))
         ):
             self.send_header("Cache-Control", "public, max-age=31536000, immutable")
         elif path.startswith("/assets/"):

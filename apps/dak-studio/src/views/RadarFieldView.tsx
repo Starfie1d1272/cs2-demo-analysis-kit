@@ -20,7 +20,8 @@ import { usePageReady } from '../lib/use-page-ready';
  */
 import { EmptyState } from '@cs2dak/react';
 import { RadarFieldCanvas } from '@cs2dak/react';
-import { getMapCalibration, hasLowerLevel } from '@cs2dak/maps/calibration';
+import { getMapCalibration } from '@cs2dak/maps/calibration';
+import { useStudioMapAssets } from '../lib/radar-assets';
 import type { RadarField } from '@cs2dak/tactics';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { matchIdForEntry, type StudioDemoEntry } from '../lib/demo-entry';
@@ -71,6 +72,7 @@ export function RadarFieldView({
   const setEconomy = (economy: 'gun' | 'all') =>
     onStateChange((current) => ({ ...current, economy }));
   const activeMap = mapName ?? maps[0]?.[0] ?? null;
+  const mapAssets = useStudioMapAssets(activeMap);
 
   const entriesOfMap = useMemo(
     () => (activeMap ? entries.filter((e) => e.meta.mapName === activeMap) : []),
@@ -424,11 +426,8 @@ export function RadarFieldView({
           baseline={baseline}
           map={{
             name: activeMap!,
-            radarImageUrl: `./maps/radars/${activeMap}.png`,
-            lowerRadarImageUrl:
-              getMapCalibration(activeMap!) && hasLowerLevel(getMapCalibration(activeMap!)!)
-                ? `./maps/radars/${activeMap}_lower.png`
-                : null,
+            radarImageUrl: mapAssets.upperUrl,
+            lowerRadarImageUrl: mapAssets.lowerUrl,
           }}
           state={{ mode: state.mode, second: state.second, level: state.level }}
           onStateChange={(view) => onStateChange((current) => ({ ...current, ...view }))}
