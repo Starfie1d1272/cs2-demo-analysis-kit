@@ -12,12 +12,12 @@
 import type { RadarField, RadarFieldBase } from '@cs2dak/tactics';
 import { RADAR_FIELD_BASES, createRadarFieldAccumulator } from '@cs2dak/tactics';
 import { RADAR_FIELD_VERSION } from '@cs2dak/tactics';
-import { MAP_CALIBRATION_VERSION } from '@cs2dak/maps/calibration';
+import { MAP_CALIBRATION_VERSION, getCalibrationSha256 } from '@cs2dak/maps/calibration';
 import { radarFieldInWorker } from './library';
 import { getStorage } from './storage';
 
 const FIELD_BASES: readonly RadarFieldBase[] = RADAR_FIELD_BASES;
-const SERIAL_FORMAT = 2;
+const SERIAL_FORMAT = 3;
 const RADAR_FIELD_LOAD_CONCURRENCY = 4;
 
 const fieldBlobs = getStorage().blobs('radar_field');
@@ -36,6 +36,7 @@ interface SerialHeader {
   fmt: number;
   computeVersion: number;
   calibrationVersion: string;
+  calibrationSha256: string | null;
   schemaVersion: number;
   mapName: string;
   maxSec: number;
@@ -59,6 +60,7 @@ function serializeMatchRadarFields(fields: RadarField[]): ArrayBuffer {
     fmt: SERIAL_FORMAT,
     computeVersion: RADAR_FIELD_VERSION,
     calibrationVersion: MAP_CALIBRATION_VERSION,
+    calibrationSha256: getCalibrationSha256(sample?.mapName ?? ''),
     schemaVersion: sample?.schemaVersion ?? 1,
     mapName: sample?.mapName ?? '',
     maxSec,
@@ -106,7 +108,8 @@ function deserializeMatchRadarFields(buf: ArrayBuffer): RadarField[] | null {
   if (header.fmt !== SERIAL_FORMAT) return null;
   if (
     header.computeVersion !== RADAR_FIELD_VERSION ||
-    header.calibrationVersion !== MAP_CALIBRATION_VERSION
+    header.calibrationVersion !== MAP_CALIBRATION_VERSION ||
+    header.calibrationSha256 !== getCalibrationSha256(header.mapName)
   )
     return null;
   if (header.contributions.length === 0) return [];

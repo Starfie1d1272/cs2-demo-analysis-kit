@@ -1,16 +1,9 @@
-/** Current Valve Active Duty pool; verified against Premier Season Five on 2026-10-11.
- * Source: https://steamstore-a.akamaihd.net/news/externalpost/steam_community_announcements/1836506165581827
+import { getLatestSnapshot, getMapPools } from '@cs2-toolkit/game-data';
+
+/** Current Valve Active Duty pool; sourced from @cs2-toolkit/game-data snapshot.
  * This describes product rotation, not spatial asset availability.
  */
-export const ACTIVE_DUTY_MAPS = [
-  'de_ancient',
-  'de_anubis',
-  'de_cache',
-  'de_dust2',
-  'de_inferno',
-  'de_mirage',
-  'de_nuke',
-] as const;
+export const ACTIVE_DUTY_MAPS = getMapPools(getLatestSnapshot()).premier.maps;
 export type ActiveDutyMap = (typeof ACTIVE_DUTY_MAPS)[number];
 
 /** Checked-in nav/route coverage; historical maps remain available. */

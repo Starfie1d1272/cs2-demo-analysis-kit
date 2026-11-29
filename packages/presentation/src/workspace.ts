@@ -16,6 +16,8 @@ export type DemoViewInput = Pick<
 export interface DemoViewOptions {
   radarImageUrl?: string | null;
   lowerRadarImageUrl?: string | null;
+  radarAssetStatus?: 'Verified' | 'Reference' | 'Unavailable';
+  radarAssetRevision?: string | null;
 }
 
 export function buildDemoViewModel(
@@ -30,6 +32,10 @@ export function buildDemoViewModel(
       radarImageUrl: options.radarImageUrl ?? null,
       lowerRadarImageUrl: options.lowerRadarImageUrl ?? null,
       calibrated: bundle.heatmap.length > 0,
+      ...(options.radarAssetStatus !== undefined ? { assetStatus: options.radarAssetStatus } : {}),
+      ...(options.radarAssetRevision !== undefined
+        ? { assetRevision: options.radarAssetRevision }
+        : {}),
     },
     scoreline: `${bundle.teams.teamA.score}:${bundle.teams.teamB.score}`,
     teams: bundle.teams,

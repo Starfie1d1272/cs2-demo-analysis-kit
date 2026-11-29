@@ -10,7 +10,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // DTO-only Core -> Tournament is intentional: emitted Core declarations need it.
 export const allowedDependencies = {
   contract: ['zod'],
-  maps: [],
+  maps: ['@cs2-toolkit/game-data'],
   'map-assets': ['@cs2dak/maps'],
   core: ['@cs2dak/contract', '@cs2dak/tournament'],
   rating: ['zod'],

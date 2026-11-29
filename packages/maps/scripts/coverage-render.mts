@@ -73,9 +73,15 @@ const cellPx = cell / calib.scale;
 const RS = calib.radarSize;
 const w2r = (x: number, y: number) =>
   [(x - calib.posX) / calib.scale, (calib.posY - y) / calib.scale] as const;
-const radarB64 = readFileSync(
-  join(repoRoot, "apps/dak-studio/public/maps/radars", `${mapName}.png`),
-).toString("base64");
+const assetsDir = join(repoRoot, "apps/dak-studio/public/vendor/cs2-assets");
+const assetsManifest = JSON.parse(readFileSync(join(assetsDir, "manifest.json"), "utf8")) as {
+  maps: Array<{ id: string; floor: string; filePath: string }>;
+};
+const radarEntry = assetsManifest.maps.find((m) => m.id === mapName && m.floor === "default");
+if (!radarEntry) {
+  throw new Error(`缺少雷达底图 ${mapName}（请先运行 pnpm --filter @cs2dak/dak-studio run sync:assets）`);
+}
+const radarB64 = readFileSync(join(assetsDir, radarEntry.filePath)).toString("base64");
 
 // 时段桶
 const PHASES = [

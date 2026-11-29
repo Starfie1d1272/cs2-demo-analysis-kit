@@ -15,7 +15,12 @@ from matplotlib import font_manager
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-RADAR = f"{ROOT}/apps/dak-studio/public/maps/radars"
+ASSETS_DIR = f"{ROOT}/apps/dak-studio/public/vendor/cs2-assets"
+with open(f"{ASSETS_DIR}/manifest.json") as _mf:
+    _RADAR_FILES = {
+        (entry["id"], entry["floor"]): f"{ASSETS_DIR}/{entry['filePath']}"
+        for entry in json.load(_mf).get("maps", [])
+    }
 VIZ = f"{ROOT}/packages/maps/viz"
 CJK = font_manager.FontProperties(fname="/System/Library/Fonts/STHeiti Medium.ttc")
 
@@ -116,7 +121,7 @@ print("1/3  callout-review.md  已更新")
 # ── 2. callout 雷达图 ──
 for mp in sorted(maps):
     C = centroids(mp)
-    img = Image.open(f"{RADAR}/{mp}.png")
+    img = Image.open(_RADAR_FILES[(mp, "default")])
     fig, ax = plt.subplots(figsize=(12,12)); ax.imshow(img); ax.axis("off")
     ax.set_title(f"{mp} — callout 命名核对（黄=T地盘 蓝=CT地盘 灰=争夺区）", fontproperties=CJK, fontsize=14)
     for pl, (x,y,z,tp,n) in C.items():
@@ -134,7 +139,7 @@ print("2/3  callout 雷达图  已更新")
 for mp in sorted(maps):
     C = centroids(mp)
     routes = routes_by_map.get(mp, [])
-    img = Image.open(f"{RADAR}/{mp}.png")
+    img = Image.open(_RADAR_FILES[(mp, "default")])
     # separate by bombsite
     a_routes = [r for r in routes if r["bombsite"] == "a"]
     b_routes = [r for r in routes if r["bombsite"] == "b"]

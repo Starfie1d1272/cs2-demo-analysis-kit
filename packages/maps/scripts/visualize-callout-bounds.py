@@ -25,7 +25,12 @@ from matplotlib.patches import Rectangle, Polygon as MplPolygon
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-RADAR = f"{ROOT}/apps/dak-studio/public/maps/radars"
+ASSETS_DIR = f"{ROOT}/apps/dak-studio/public/vendor/cs2-assets"
+with open(f"{ASSETS_DIR}/manifest.json") as _mf:
+    _RADAR_FILES = {
+        (entry["id"], entry["floor"]): f"{ASSETS_DIR}/{entry['filePath']}"
+        for entry in json.load(_mf).get("maps", [])
+    }
 VIZ = f"{ROOT}/packages/maps/viz"
 
 # 中文字体
@@ -76,7 +81,7 @@ for mp in ALL_MAPS:
         print(f"跳过 {mp}：无 radar 校准参数")
         continue
 
-    radar_img_path = f"{RADAR}/{mp}.png"
+    radar_img_path = _RADAR_FILES.get((mp, "default"), "")
     if not os.path.exists(radar_img_path):
         print(f"跳过 {mp}：无雷达图 {radar_img_path}")
         continue

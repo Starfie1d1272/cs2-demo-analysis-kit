@@ -137,6 +137,8 @@ export const mapViewSchema = z.object({
   /** 双层地图（de_nuke / de_vertigo）的下层底图；单层地图为 null。 */
   lowerRadarImageUrl: z.string().nullable().optional().default(null),
   calibrated: z.boolean(),
+  assetStatus: z.enum(['Verified', 'Reference', 'Unavailable']).optional(),
+  assetRevision: z.string().nullable().optional(),
 });
 
 export const qaIssueSchema = z.object({

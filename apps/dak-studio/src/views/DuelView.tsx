@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { DuelFinderRow, DuelInsightsModel, PlayerMechanicsRow } from '@cs2dak/contract';
 import { displayWeaponName, duelClassificationLabel } from '@cs2dak/presentation';
 import { getMapCalibration, worldToRadar } from '@cs2dak/maps/calibration';
+import { useStudioMapAssets } from '../lib/radar-assets';
 import { EmptyState, MetricInfo, Pagination } from '@cs2dak/react';
 import { displayTeamName } from '../lib/team-identity';
 import { matchIdForEntry, type StudioDemoEntry } from '../lib/demo-entry';
@@ -773,7 +774,8 @@ function OpeningDuelMap({
       queue,
     });
   }
-  const calibration = getMapCalibration(mapName);
+  const mapAssets = useStudioMapAssets(mapName);
+  const calibration = mapAssets.calibration ?? getMapCalibration(mapName);
   // 地图 hover 时自动翻到对应页面
   useEffect(() => {
     if (!hoveredId) return;
@@ -812,9 +814,9 @@ function OpeningDuelMap({
           role="img"
           aria-label={`${mapName} 首杀位置`}
         >
-          {calibration && (
+          {calibration && mapAssets.upperUrl && (
             <image
-              href={`./maps/radars/${mapName}.png`}
+              href={mapAssets.upperUrl}
               width={calibration.radarSize}
               height={calibration.radarSize}
               opacity={0.88}

@@ -5,11 +5,16 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "sync:assets": "cs2-assets sync --profile radar --target public/vendor/cs2-assets --clean",
+    "predev": "pnpm run sync:assets",
     "dev": "vite --host 127.0.0.1",
+    "prebuild": "pnpm run sync:assets",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
+    "@cs2-toolkit/assets": "0.1.0",
+    "@cs2-toolkit/game-data": "0.1.1",
     "@cs2dak/cohort": "workspace:*",
     "@cs2dak/contract": "workspace:*",
     "@cs2dak/core": "workspace:*",

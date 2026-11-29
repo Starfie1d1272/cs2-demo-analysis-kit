@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { getMapCalibration, worldToRadar } from '@cs2dak/maps/calibration';
+import { useStudioMapAssets } from '../lib/radar-assets';
 
 export const GRENADE_COLOR: Record<string, string> = {
   flashbang: 'var(--dak-grenade-flashbang)',
@@ -57,36 +58,41 @@ export function RadarTrails({
   trailOpacity = 0.5,
   className = 'stu-trail-stage',
 }: RadarTrailsProps) {
-  const calibration = useMemo(() => getMapCalibration(mapName), [mapName]);
+  const mapAssets = useStudioMapAssets(mapName);
+  const calibration = mapAssets.calibration ?? getMapCalibration(mapName);
   const size = calibration?.radarSize ?? 1024;
 
-  const project = useMemo(
-    () => (point: { x: number; y: number }) => {
-      if (!calibration) return { x: size / 2 + point.x / 10, y: size / 2 - point.y / 10 };
-      const radar = worldToRadar(point, calibration);
-      return { x: radar.x, y: radar.y };
-    },
-    [calibration, size],
-  );
+  const projectedTrails = useMemo(() => {
+    if (!calibration) return [];
+    return trails.map((trail) => ({
+      ...trail,
+      pts: trail.points.map((p) => {
+        const radar = worldToRadar(p, calibration);
+        return { x: radar.x, y: radar.y };
+      }),
+    }));
+  }, [trails, calibration]);
 
-  const projectedTrails = useMemo(
-    () =>
-      trails.map((trail) => ({
-        ...trail,
-        pts: trail.points.map((p) => project(p)),
-      })),
-    [trails, project],
-  );
-
-  const projectedGrenades = useMemo(
-    () =>
-      grenades.map((g) => ({
+  const projectedGrenades = useMemo(() => {
+    if (!calibration) return [];
+    return grenades.map((g) => {
+      const throwPt = worldToRadar({ x: g.x, y: g.y }, calibration);
+      const effectPt = worldToRadar({ x: g.ex, y: g.ey }, calibration);
+      return {
         ...g,
-        throwPt: project({ x: g.x, y: g.y }),
-        effectPt: project({ x: g.ex, y: g.ey }),
-      })),
-    [grenades, project],
-  );
+        throwPt: { x: throwPt.x, y: throwPt.y },
+        effectPt: { x: effectPt.x, y: effectPt.y },
+      };
+    });
+  }, [grenades, calibration]);
+
+  if (!calibration || (!mapAssets.loading && !mapAssets.upperUrl)) {
+    return (
+      <div className="stu-empty-state" role="status">
+        地图校准或雷达底图不可用（{mapName}）
+      </div>
+    );
+  }
 
   return (
     <svg
@@ -95,7 +101,9 @@ export function RadarTrails({
       role="img"
       aria-label={`${mapName} 雷达图`}
     >
-      <image href={`./maps/radars/${mapName}.png`} width={size} height={size} opacity={0.85} />
+      {mapAssets.upperUrl && (
+        <image href={mapAssets.upperUrl} width={size} height={size} opacity={0.85} />
+      )}
       {projectedTrails.map((trail) => {
         if (trail.pts.length === 0) return null;
         const head = trail.pts[trail.pts.length - 1]!;

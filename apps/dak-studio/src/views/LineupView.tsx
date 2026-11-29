@@ -23,6 +23,7 @@ import {
   type LineupGrenadeLike,
 } from '@cs2dak/maps';
 import { displayWeaponName } from '@cs2dak/presentation';
+import { useStudioMapAssets } from '../lib/radar-assets';
 import {
   DataTable,
   EmptyState,
@@ -382,6 +383,12 @@ export function LineupView({
       .sort((a, b) => b.rows.length - a.rows.length);
   }, [clusters, typeFilter]);
 
+  const resolvedMapName =
+    activeMap && byMap.some((group) => group.mapName === activeMap)
+      ? activeMap
+      : (byMap[0]?.mapName ?? null);
+  const mapAssets = useStudioMapAssets(resolvedMapName);
+
   // ── 所有可用的 grenade 类型 ─────────────────────────────────────────────
   const availableTypes = useMemo(() => {
     const types = new Set<string>();
@@ -706,7 +713,7 @@ export function LineupView({
   const sideFilteredRows = sideFilter
     ? current.rows.filter((r) => r.side === sideFilter)
     : current.rows;
-  const calibration = getMapCalibration(current.mapName);
+  const calibration = mapAssets.calibration ?? getMapCalibration(current.mapName);
   const radarSideFiltered = sideFilter
     ? current.rows.filter((r) => r.side === sideFilter)
     : current.rows;
@@ -948,12 +955,14 @@ export function LineupView({
               role="img"
               aria-label={`${current.mapName} lineup 雷达图`}
             >
-              <image
-                href={`./maps/radars/${current.mapName}.png`}
-                width={calibration.radarSize}
-                height={calibration.radarSize}
-                opacity={0.85}
-              />
+              {mapAssets.upperUrl && (
+                <image
+                  href={mapAssets.upperUrl}
+                  width={calibration.radarSize}
+                  height={calibration.radarSize}
+                  opacity={0.85}
+                />
+              )}
               {radarClusters.map((cluster) => {
                 const from = worldToRadar(cluster.throwPosition, calibration);
                 const to = worldToRadar(cluster.effectPosition, calibration);

@@ -1,48 +1,15 @@
 import { useEffect, useState } from 'react';
-import { getMapCalibration, hasLowerLevel } from '@cs2dak/maps/calibration';
 import { MapAnnotationCanvas } from '@cs2dak/react';
 import type { CoachMarker, CoachPhase, CoachPlaybookDraft } from '../../lib/coach-playbook';
+import { useStudioMapAssets } from '../../lib/radar-assets';
 
-export function playbookMap(name: string) {
-  const calibration = getMapCalibration(name);
+export function usePlaybookMap(name: string) {
+  const mapAssets = useStudioMapAssets(name);
   return {
     name,
-    calibrated: !!calibration,
-    radarImageUrl: calibration ? `./maps/radars/${name}.png` : null,
-    lowerRadarImageUrl:
-      calibration && hasLowerLevel(calibration) ? `./maps/radars/${name}_lower.png` : null,
-  };
-}
-export function usePlaybookMap(name: string) {
-  const candidate = playbookMap(name);
-  const [loaded, setLoaded] = useState<{ name: string; upper: boolean; lower: boolean }>({
-    name: '',
-    upper: false,
-    lower: false,
-  });
-  useEffect(() => {
-    let live = true;
-    const probe = (url: string | null) =>
-      new Promise<boolean>((resolve) => {
-        if (!url) return resolve(false);
-        const image = new Image();
-        image.onload = () => resolve(true);
-        image.onerror = () => resolve(false);
-        image.src = url;
-      });
-    void Promise.all([probe(candidate.radarImageUrl), probe(candidate.lowerRadarImageUrl)]).then(
-      ([upper, lower]) => {
-        if (live) setLoaded({ name, upper, lower });
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [name]);
-  return {
-    ...candidate,
-    radarImageUrl: loaded.name === name && loaded.upper ? candidate.radarImageUrl : null,
-    lowerRadarImageUrl: loaded.name === name && loaded.lower ? candidate.lowerRadarImageUrl : null,
+    calibrated: mapAssets.calibration !== null,
+    radarImageUrl: mapAssets.upperUrl,
+    lowerRadarImageUrl: mapAssets.lowerUrl,
   };
 }
 export function PlaybookPhaseEditor({
