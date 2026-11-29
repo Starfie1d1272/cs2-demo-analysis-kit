@@ -49,7 +49,7 @@ try {
     'map-assets',
     'maps',
   ]);
-  assert.deepEqual(Object.keys(manifest.dependencies ?? {}), []);
+  assert.deepEqual(Object.keys(manifest.dependencies ?? {}), ['@cs2-toolkit/game-data']);
   for (const assetDirectory of ['map-zones', 'map-routes', 'map-nav', 'callout-grid'])
     assert.ok(!readdirSync(installed).includes(assetDirectory));
   assert.ok(!readdirSync(installed).includes('src'));
