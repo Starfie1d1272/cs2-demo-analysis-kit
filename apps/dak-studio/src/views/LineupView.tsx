@@ -713,7 +713,7 @@ export function LineupView({
   const sideFilteredRows = sideFilter
     ? current.rows.filter((r) => r.side === sideFilter)
     : current.rows;
-  const calibration = getMapCalibration(current.mapName);
+  const calibration = mapAssets.calibration ?? getMapCalibration(current.mapName);
   const radarSideFiltered = sideFilter
     ? current.rows.filter((r) => r.side === sideFilter)
     : current.rows;

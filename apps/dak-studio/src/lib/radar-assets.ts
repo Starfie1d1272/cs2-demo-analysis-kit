@@ -4,8 +4,8 @@ import {
   loadAssetProvider,
   type RadarAssetProvider,
 } from '@cs2-toolkit/assets';
-import { getLatestSnapshot, resolveSnapshot, type MapDefinition } from '@cs2-toolkit/game-data';
-import { getMapDefinition, type MapCalibration } from '@cs2dak/maps/calibration';
+import { getLatestSnapshot, resolveSnapshot } from '@cs2-toolkit/game-data';
+import { getMapCalibration, getMapDefinition, type MapCalibration } from '@cs2dak/maps/calibration';
 
 export const STUDIO_ASSETS_BASE_URL = './vendor/cs2-assets';
 
@@ -43,17 +43,6 @@ export function getRadarImageUrls(
   return {
     upperUrl: provider.getMapAsset(mapId, 'default')?.url ?? null,
     lowerUrl: provider.getMapAsset(mapId, 'lower')?.url ?? null,
-  };
-}
-
-function toCalibrationFromDefinition(def: MapDefinition): MapCalibration {
-  return {
-    mapName: def.id,
-    posX: def.calibration.posX,
-    posY: def.calibration.posY,
-    scale: def.calibration.scale,
-    radarSize: def.calibration.referenceSize,
-    ...(def.calibration.splitZ != null ? { lowerLevelMaxUnits: def.calibration.splitZ } : {}),
   };
 }
 
@@ -124,7 +113,7 @@ export function resolveStudioMapAssetsSync(
     mapId: mapDef.id,
     upperUrl: urls.upperUrl,
     lowerUrl: urls.lowerUrl,
-    calibration: toCalibrationFromDefinition(mapDef),
+    calibration: isExact ? getMapCalibration(mapDef.id, snapshot) : getMapCalibration(mapDef.id),
     calibrationSha256: mapDef.calibration.calibrationSha256,
     revision: snapshot.manifest.revision,
   };

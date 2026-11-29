@@ -58,8 +58,8 @@ export function RadarTrails({
   trailOpacity = 0.5,
   className = 'stu-trail-stage',
 }: RadarTrailsProps) {
-  const calibration = useMemo(() => getMapCalibration(mapName), [mapName]);
   const mapAssets = useStudioMapAssets(mapName);
+  const calibration = mapAssets.calibration ?? getMapCalibration(mapName);
   const size = calibration?.radarSize ?? 1024;
 
   const projectedTrails = useMemo(() => {

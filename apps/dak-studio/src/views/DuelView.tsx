@@ -774,8 +774,8 @@ function OpeningDuelMap({
       queue,
     });
   }
-  const calibration = getMapCalibration(mapName);
   const mapAssets = useStudioMapAssets(mapName);
+  const calibration = mapAssets.calibration ?? getMapCalibration(mapName);
   // 地图 hover 时自动翻到对应页面
   useEffect(() => {
     if (!hoveredId) return;
