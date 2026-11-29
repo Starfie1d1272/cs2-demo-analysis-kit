@@ -12,42 +12,83 @@ import {
 import { ACTIVE_DUTY_MAPS, SPATIAL_ASSET_MAPS } from './map-pool.js';
 
 describe('calibration', () => {
-  it('exposes the 10 standard calibrations from @cs2-toolkit/game-data', () => {
+  it('derives frozen MAP_CALIBRATIONS from @cs2-toolkit/game-data and caches default lookups', () => {
     expect(MAP_CALIBRATION_VERSION).toBe('2');
-    expect(Object.keys(MAP_CALIBRATIONS)).toHaveLength(10);
+    expect(Object.isFrozen(MAP_CALIBRATIONS)).toBe(true);
+    expect(Object.keys(MAP_CALIBRATIONS).length).toBeGreaterThanOrEqual(10);
+    expect(getMapCalibration('de_nuke')).toBe(MAP_CALIBRATIONS.de_nuke);
     expect(getMapCalibration('unknown_map')).toBeNull();
   });
 
-  it('preserves dual-level Z thresholds for nuke, vertigo, and train', () => {
-    const nuke = getMapCalibration('de_nuke');
-    const vertigo = getMapCalibration('de_vertigo');
-    const train = getMapCalibration('de_train');
-    const mirage = getMapCalibration('de_mirage');
+  it('preserves dual-level Z thresholds for nuke (-495), train (-50), and vertigo (11700)', () => {
+    const nuke = getMapCalibration('de_nuke')!;
+    const train = getMapCalibration('de_train')!;
+    const vertigo = getMapCalibration('de_vertigo')!;
+    const mirage = getMapCalibration('de_mirage')!;
 
-    expect(nuke).not.toBeNull();
-    expect(vertigo).not.toBeNull();
-    expect(train).not.toBeNull();
-    expect(mirage).not.toBeNull();
+    expect(hasLowerLevel(nuke)).toBe(true);
+    expect(hasLowerLevel(train)).toBe(true);
+    expect(hasLowerLevel(vertigo)).toBe(true);
+    expect(hasLowerLevel(mirage)).toBe(false);
 
-    expect(hasLowerLevel(nuke!)).toBe(true);
-    expect(hasLowerLevel(vertigo!)).toBe(true);
-    expect(hasLowerLevel(train!)).toBe(true);
-    expect(hasLowerLevel(mirage!)).toBe(false);
-
-    expect(levelAt(-496, nuke!)).toBe('lower');
-    expect(levelAt(-495, nuke!)).toBe('upper');
-    expect(levelAt(-51, train!)).toBe('lower');
-    expect(levelAt(-50, train!)).toBe('upper');
-    expect(levelAt(0, mirage!)).toBe('upper');
+    expect(levelAt(-495.01, nuke)).toBe('lower');
+    expect(levelAt(-495, nuke)).toBe('upper');
+    expect(levelAt(-50.01, train)).toBe('lower');
+    expect(levelAt(-50, train)).toBe('upper');
+    expect(levelAt(11699.99, vertigo)).toBe('lower');
+    expect(levelAt(11700, vertigo)).toBe('upper');
+    expect(levelAt(0, mirage)).toBe('upper');
   });
 
-  it('projects world coordinates to radar pixels', () => {
+  it('projects world coordinates to radar pixels with pad = 96 bounds', () => {
     const train = getMapCalibration('de_train')!;
     expect(worldToRadar({ x: train.posX, y: train.posY }, train)).toEqual({
       x: 0,
       y: 0,
       outOfBounds: false,
     });
+
+    const center = worldToRadar(
+      {
+        x: train.posX + train.scale * (train.radarSize / 2),
+        y: train.posY - train.scale * (train.radarSize / 2),
+      },
+      train,
+    );
+    expect(center.x).toBeCloseTo(512, 6);
+    expect(center.y).toBeCloseTo(512, 6);
+    expect(center.outOfBounds).toBe(false);
+
+    const innerMin = worldToRadar(
+      { x: train.posX - 96 * train.scale, y: train.posY + 96 * train.scale },
+      train,
+    );
+    expect(innerMin.x).toBeCloseTo(-96, 6);
+    expect(innerMin.y).toBeCloseTo(-96, 6);
+    expect(innerMin.outOfBounds).toBe(false);
+
+    const innerMax = worldToRadar(
+      {
+        x: train.posX + (train.radarSize + 96) * train.scale,
+        y: train.posY - (train.radarSize + 96) * train.scale,
+      },
+      train,
+    );
+    expect(innerMax.x).toBeCloseTo(1120, 6);
+    expect(innerMax.y).toBeCloseTo(1120, 6);
+    expect(innerMax.outOfBounds).toBe(false);
+
+    const outerLeft = worldToRadar(
+      { x: train.posX - 96.5 * train.scale, y: train.posY },
+      train,
+    );
+    expect(outerLeft.outOfBounds).toBe(true);
+
+    const outerBottom = worldToRadar(
+      { x: train.posX, y: train.posY - (train.radarSize + 96.5) * train.scale },
+      train,
+    );
+    expect(outerBottom.outOfBounds).toBe(true);
   });
 
   it('returns MapDefinition and calibrationSha256', () => {

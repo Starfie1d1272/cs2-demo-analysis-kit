@@ -14,5 +14,7 @@ export async function loadMatchWorkspaceModel(demoId: string): Promise<MatchWork
   return analyzeMatchWorkspace(pkg, {
     radarImageUrl: mapAssets.upperUrl,
     lowerRadarImageUrl: mapAssets.lowerUrl,
+    radarAssetStatus: mapAssets.status,
+    radarAssetRevision: mapAssets.revision,
   });
 }

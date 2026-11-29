@@ -27,19 +27,6 @@ export interface RadarPoint {
 /** Dataset revision; metadata changes invalidate cached radar fields. */
 export const MAP_CALIBRATION_VERSION = '2';
 
-const STANDARD_CALIBRATION_MAPS = [
-  'de_mirage',
-  'de_dust2',
-  'de_inferno',
-  'de_anubis',
-  'de_nuke',
-  'de_ancient',
-  'de_vertigo',
-  'de_train',
-  'de_overpass',
-  'de_cache',
-] as const;
-
 function toMapCalibration(def: MapDefinition): MapCalibration {
   return {
     mapName: def.id,
@@ -65,17 +52,20 @@ export function getCalibrationSha256(
   return getMap(snapshot, mapName)?.calibration.calibrationSha256 ?? null;
 }
 
-export const MAP_CALIBRATIONS: Record<string, MapCalibration> = Object.fromEntries(
-  STANDARD_CALIBRATION_MAPS.flatMap((mapName) => {
-    const def = getMapDefinition(mapName);
-    return def ? [[mapName, toMapCalibration(def)] as const] : [];
-  }),
+export const MAP_CALIBRATIONS: Readonly<Record<string, MapCalibration>> = Object.freeze(
+  Object.fromEntries(
+    Object.values(getLatestSnapshot().maps.maps).map((def) => [def.id, toMapCalibration(def)]),
+  ),
 );
 
 export function getMapCalibration(
   mapName: string,
   snapshot?: GameDataSnapshot,
 ): MapCalibration | null {
+  if (snapshot === undefined) {
+    const def = getMapDefinition(mapName);
+    return def ? (MAP_CALIBRATIONS[def.id] ?? toMapCalibration(def)) : null;
+  }
   const def = getMapDefinition(mapName, snapshot);
   return def ? toMapCalibration(def) : null;
 }

@@ -1,65 +1,15 @@
 import { useEffect, useState } from 'react';
-import { getMapCalibration } from '@cs2dak/maps/calibration';
 import { MapAnnotationCanvas } from '@cs2dak/react';
 import type { CoachMarker, CoachPhase, CoachPlaybookDraft } from '../../lib/coach-playbook';
 import { useStudioMapAssets } from '../../lib/radar-assets';
 
-export function playbookMap(name: string) {
-  const calibration = getMapCalibration(name);
-  return {
-    name,
-    calibrated: !!calibration,
-    radarImageUrl: null as string | null,
-    lowerRadarImageUrl: null as string | null,
-  };
-}
 export function usePlaybookMap(name: string) {
-  const calibration = getMapCalibration(name);
   const mapAssets = useStudioMapAssets(name);
-  const [loaded, setLoaded] = useState<{
-    upperUrl: string | null;
-    lowerUrl: string | null;
-    upper: boolean;
-    lower: boolean;
-  }>({
-    upperUrl: null,
-    lowerUrl: null,
-    upper: false,
-    lower: false,
-  });
-  useEffect(() => {
-    let live = true;
-    const probe = (url: string | null) =>
-      new Promise<boolean>((resolve) => {
-        if (!url) return resolve(false);
-        const image = new Image();
-        image.onload = () => resolve(true);
-        image.onerror = () => resolve(false);
-        image.src = url;
-      });
-    void Promise.all([probe(mapAssets.upperUrl), probe(mapAssets.lowerUrl)]).then(
-      ([upper, lower]) => {
-        if (live) {
-          setLoaded({
-            upperUrl: mapAssets.upperUrl,
-            lowerUrl: mapAssets.lowerUrl,
-            upper,
-            lower,
-          });
-        }
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [mapAssets.upperUrl, mapAssets.lowerUrl]);
   return {
     name,
-    calibrated: !!calibration,
-    radarImageUrl:
-      loaded.upperUrl === mapAssets.upperUrl && loaded.upper ? mapAssets.upperUrl : null,
-    lowerRadarImageUrl:
-      loaded.lowerUrl === mapAssets.lowerUrl && loaded.lower ? mapAssets.lowerUrl : null,
+    calibrated: mapAssets.calibration !== null,
+    radarImageUrl: mapAssets.upperUrl,
+    lowerRadarImageUrl: mapAssets.lowerUrl,
   };
 }
 export function PlaybookPhaseEditor({

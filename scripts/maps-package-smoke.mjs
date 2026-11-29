@@ -192,7 +192,7 @@ import assert from 'node:assert/strict';
 import * as maps from '@cs2dak/maps';
 import { MAP_CALIBRATIONS, MAP_CALIBRATION_VERSION, getMapCalibration, worldToRadar, levelAt, hasLowerLevel } from '@cs2dak/maps/calibration';
 assert.equal('getMapNav' in maps, false);
-assert.equal(Object.keys(MAP_CALIBRATIONS).length, 10);
+assert.ok(Object.keys(MAP_CALIBRATIONS).length >= 10);
 assert.equal(MAP_CALIBRATION_VERSION, '2');
 const train = getMapCalibration('de_train');
 assert.ok(hasLowerLevel(train));
