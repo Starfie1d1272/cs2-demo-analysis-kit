@@ -105,9 +105,9 @@ export function useReplayPlaybackClock(
     function advance() {
       const next = clock.advance(performance.now());
       const current = inputs.current;
+      if (next?.playing !== false) requestId = requestAnimationFrame(advance);
       notify();
       if (next && current.state) current.onStateChange({ ...current.state, ...next });
-      if (next?.playing !== false) requestId = requestAnimationFrame(advance);
     }
     return () => cancelAnimationFrame(requestId);
   }, [clock, playing, listeners]);

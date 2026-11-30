@@ -7,8 +7,9 @@ import type {
 } from '@cs2dak/presentation';
 import { displayWeaponName } from '@cs2dak/presentation/weapons';
 import { deriveReplayClock, replayEndTick } from '@cs2dak/presentation/replay-clock';
-import { getMapCalibration, levelAt } from '@cs2dak/maps/calibration';
+import { getMapDefinition } from '@cs2dak/maps/calibration';
 import {
+  createRadarMapInfo,
   ReplaySampler,
   type RadarAssetProvider,
   type RadarDiagnostic,
@@ -16,7 +17,7 @@ import {
   type RadarThemeInput,
   type RadarVerifiedMapAssets,
 } from '@cs2-toolkit/radar';
-import { radarCanvasPoint, worldToNormalized } from '@cs2-toolkit/radar/geometry';
+import { classifyMapLayer, radarCanvasPoint, worldToNormalized } from '@cs2-toolkit/radar/geometry';
 import { RadarView } from '@cs2-toolkit/radar/react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -75,7 +76,7 @@ export function ReplayViewer({
     normalized?.level,
     onStateChange,
   ]);
-  const calibration = getMapCalibration(map.name);
+  const mapDef = useMemo(() => getMapDefinition(map.name), [map.name]);
   const round = replay.rounds.find((row) => row.roundNumber === normalized?.roundNumber);
   const playing = normalized?.playing ?? false;
   const speed = normalized?.speed ?? 1;
@@ -108,6 +109,7 @@ export function ReplayViewer({
     return result;
   }, [round]);
 
+  const activeLayer = level === 'lower' ? 'lower' : 'default';
   const timeline = useMemo(
     () =>
       round
@@ -116,26 +118,29 @@ export function ReplayViewer({
             round,
             map: { name: map.name },
             playerNumbers,
-            activeLayer: level === 'lower' ? 'lower' : 'default',
+            activeLayer,
             layers: { grenades: layers.grenades },
           })
         : null,
-    [round, replay, map.name, playerNumbers, level, layers.grenades],
+    [round, replay, map.name, playerNumbers, activeLayer, layers.grenades],
   );
   const mapInfo = timeline?.mapInfo;
   const urlBinding = useMemo(
     () =>
-      !hostAssets && mapInfo
+      !hostAssets && mapDef
         ? createUrlRadarAssetBinding(
             { radarImageUrl: map.radarImageUrl, lowerRadarImageUrl },
-            mapInfo,
+            createRadarMapInfo(mapDef),
           )
         : null,
-    [hostAssets, mapInfo, map.radarImageUrl, lowerRadarImageUrl],
+    [hostAssets, mapDef, map.radarImageUrl, lowerRadarImageUrl],
   );
   const effectiveProvider = hostAssets ? assetProvider : urlBinding?.provider;
   const effectiveVerifiedAssets = hostAssets ?? urlBinding?.verifiedAssets;
-  const dualLevel = !!(mapInfo?.requiredFloors.includes('lower') && lowerRadarImageUrl);
+  const hasTwoFloors = mapInfo?.requiredFloors.includes('lower') ?? false;
+  const dualLevel = hasTwoFloors && !!lowerRadarImageUrl;
+  const onActiveFloor = (z: number) =>
+    !hasTwoFloors || (mapDef && classifyMapLayer(z, mapDef.calibration) === activeLayer);
   const sampler = useMemo(() => {
     if (!timeline) return null;
     // URL-only hosts may supply just the default artwork of a two-floor map.
@@ -474,18 +479,18 @@ export function ReplayViewer({
             </p>
           )}
           <KillFeed kills={round.kills} currentTick={currentTick} tickrate={tickrate} />
-          {status === 'ready' && mapInfo && calibration && (layers.trace || layers.killLines) && (
+          {status === 'ready' && mapInfo && (layers.trace || layers.killLines) && (
             <svg className="dak-replay-trajectories" viewBox="0 0 1000 1000" aria-hidden="true">
               {layers.trace &&
                 currentPlayers.map(({ player, frame }) => {
-                  const onLevel = (z: number) => !dualLevel || levelAt(z, calibration) === level;
-                  if (!frame.alive || !onLevel(frame.z)) return null;
+                  if (!frame.alive || !onActiveFloor(frame.z)) return null;
                   const points = [];
                   for (let i = dataFrameIndex; i >= 0; i -= 1) {
                     const sample = player.frames[i];
                     if (
                       !sample?.alive ||
-                      !onLevel(sample.z) ||
+                      !onActiveFloor(sample.z) ||
+                      sample.tick !== round.startTick + i * round.tickStep ||
                       currentTick - sample.tick > 10 * tickrate
                     )
                       break;
@@ -513,12 +518,7 @@ export function ReplayViewer({
                     return null;
                   if (currentTick < kill.tick || currentTick > kill.tick + 3 * tickrate)
                     return null;
-                  if (
-                    dualLevel &&
-                    kill.victimZ != null &&
-                    levelAt(kill.victimZ, calibration) !== level
-                  )
-                    return null;
+                  if (kill.victimZ != null && !onActiveFloor(kill.victimZ)) return null;
                   const from = radarCanvasPoint(
                     worldToNormalized({ x: kill.killerX, y: kill.killerY }, mapInfo.calibration),
                     null,
