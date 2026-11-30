@@ -27,6 +27,8 @@ import { createUrlRadarAssetBinding } from '../replay/url-asset-binding';
 import { KillFeed } from './KillFeed';
 import { Panel } from './Panel';
 
+export { createUrlRadarAssetBinding } from '../replay/url-asset-binding';
+
 const CANONICAL_REPLAY_THEME: RadarThemeInput = { layout: 'canonical', siteBadges: false };
 
 function radarStatusMessage(status: RadarStatus, diagnostic: RadarDiagnostic | null) {
