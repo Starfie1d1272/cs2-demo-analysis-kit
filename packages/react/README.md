@@ -24,6 +24,6 @@ import { DataTable } from '@cs2dak/react/table';
 // 宿主按上例持有 state / onStateChange。
 ```
 
-`@cs2dak/presentation` 和 `@cs2dak/presentation/models` 均导出轻量状态和规范化 helper。导航快照应将 `playing` 设为 false。原始 DemoPackage 可由宿主调用 `@cs2dak/pipeline.analyzeMatchWorkspace` 构造模型；UI 不依赖分析包。地图 URL 由宿主提供。参见 [迁移指南](../../docs/migrations/react-controlled-state.md)。
+`@cs2dak/presentation` 和 `@cs2dak/presentation/models` 均导出轻量状态和规范化 helper。导航快照应将 `playing` 设为 false。原始 DemoPackage 可由宿主调用 `@cs2dak/pipeline.analyzeMatchWorkspace` 构造模型；UI 不依赖分析包。回放默认从 `MapView` 的 URL 加载底图。宿主也可以传入 Toolkit 的 `assetProvider` 和 `verifiedAssets`。需要单独构造 URL 素材绑定时，可从 `@cs2dak/react/replay` 导入 `createUrlRadarAssetBinding`。参见 [迁移指南](../../docs/migrations/react-controlled-state.md)。
 
-运行时依赖 presentation、maps、lucide-react；React 和 React DOM 为 peer。地图投影使用 maps/calibration，安装闭包不包含分析包或 map-assets。
+运行时依赖 presentation、maps、lucide-react、Toolkit game-data 和 radar。React 和 React DOM 为 peer。回放使用 WebGL 2，地图标定来自 maps/calibration。
