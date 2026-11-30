@@ -8,4 +8,6 @@ minimumReleaseAgeExcludePrune: true
 trustPolicy: no-downgrade
 trustPolicyExcludePrune: true
 blockExoticSubdeps: true
+minimumReleaseAgeExclude:
+  - '@cs2-toolkit/radar@0.1.0'
 verifyDepsBeforeRun: error

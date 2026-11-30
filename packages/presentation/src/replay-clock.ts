@@ -1,3 +1,5 @@
+import type { WorkspaceReplayRound } from './models/workspace.js';
+
 export type ReplayClockPhase = 'freeze' | 'round' | 'bomb' | 'round-end';
 
 export interface ReplayClockRound {
@@ -74,4 +76,10 @@ export function deriveReplayClock(
     secondsRemaining,
     display: formatClockSeconds(secondsRemaining),
   };
+}
+
+export function replayEndTick(round: WorkspaceReplayRound): number {
+  const end = round.targetEndTick ?? round.officialEndTick;
+  const lastDataTick = round.startTick + Math.max(0, round.frameCount - 1) * round.tickStep;
+  return Math.max(round.startTick, end != null && Number.isFinite(end) ? end : lastDataTick);
 }
