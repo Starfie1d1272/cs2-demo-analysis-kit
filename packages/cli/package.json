@@ -2,6 +2,9 @@
   "name": "@cs2dak/cli",
   "version": "0.8.13",
   "private": true,
+  "engines": {
+    "node": "26.x"
+  },
   "type": "module",
   "license": "MIT",
   "bin": {
