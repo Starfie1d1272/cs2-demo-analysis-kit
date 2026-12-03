@@ -109,7 +109,9 @@ async function waitIfChallenge(page: Page) {
 
     log('\n⚠️  [CF] 检测到 Cloudflare 验证');
     if (!process.stdin.isTTY) {
-      log('[CF] 非交互模式（无 TTY），立即退出以便通知人工过验证（已处理进度已保存，可断点续跑）。');
+      log(
+        '[CF] 非交互模式（无 TTY），立即退出以便通知人工过验证（已处理进度已保存，可断点续跑）。',
+      );
       process.exit(2);
     }
     log('[CF] 请手动在该 Chrome 窗口中完成验证');
