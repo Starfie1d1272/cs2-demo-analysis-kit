@@ -7,9 +7,9 @@ cd "$(dirname "$0")/.."
 export UV_FROZEN=true
 if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then
   export UV_MANAGED_PYTHON=true
-  uv python install 3.14.4 --no-bin --no-registry
+  uv python install 3.15.2 --no-bin --no-registry
   export UV_PYTHON
-  UV_PYTHON="$(uv python find --managed-python 3.14.4)"
+  UV_PYTHON="$(uv python find --managed-python 3.15.2)"
 fi
 node scripts/fetch-cs2df-bin.mjs
 pnpm build:uploader

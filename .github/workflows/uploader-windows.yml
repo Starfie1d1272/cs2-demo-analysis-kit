@@ -11,7 +11,10 @@ on:
       - 'scripts/package-boundaries.test.mjs'
       - 'scripts/lib/package-files.mjs'
       - 'scripts/lib/package-imports.mjs'
+      - '.node-version'
+      - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
   workflow_dispatch:
     inputs:
       live_network_smoke:
@@ -30,13 +33,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: pnpm
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
         with:
-          python-version: '3.14.4'
+          python-version: '3.15.2'
           enable-cache: true
       - run: pnpm install --frozen-lockfile
       - name: Check dependency boundaries on Windows

@@ -34,7 +34,7 @@
   "dependencies": {
     "@cs2dak/maps": "workspace:*",
     "@cs2dak/presentation": "workspace:*",
-    "lucide-react": "^1.52.0"
+    "lucide-react": "^1.86.0"
   },
   "peerDependencies": {
     "react": ">=18",
