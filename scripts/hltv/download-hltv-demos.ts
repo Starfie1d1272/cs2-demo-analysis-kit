@@ -91,6 +91,13 @@ async function waitIfChallenge(page: Page): Promise<boolean> {
     if (!isChallenge) return false;
 
     log('\n⚠️  [CF] 检测到 Cloudflare 验证');
+    if (!process.stdin.isTTY) {
+      log('[CF] 非交互模式（无 TTY），等待当前活跃下载保存完后立即退出，以便通知人工过验证...');
+      if (activeDownloads.size > 0) {
+        await Promise.allSettled([...activeDownloads]);
+      }
+      process.exit(2);
+    }
     log('[CF] 请在 Chrome 窗口中手动完成验证');
     log('[CF] 完成后回到终端按 Enter 继续...');
 

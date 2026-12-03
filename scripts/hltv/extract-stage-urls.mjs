@@ -50,11 +50,16 @@ if (stages.some((stage) => !stage.url)) {
   process.exit(2);
 }
 
-// CDP helpers over a single WS connection
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
+
+// CDP helpers over a single WS connection (supports optional sessionId for browser-level WS)
 class CdpClient {
   #ws;
   #id = 0;
   #pending = new Map();
+  #sessionId = null;
 
   constructor(wsUrl) {
     this.#ws = new WebSocket(wsUrl);
@@ -69,6 +74,10 @@ class CdpClient {
     });
   }
 
+  setSessionId(sessionId) {
+    this.#sessionId = sessionId;
+  }
+
   async ready() {
     if (this.#ws.readyState === WebSocket.OPEN) return;
     await new Promise((resolve, reject) => {
@@ -77,11 +86,13 @@ class CdpClient {
     });
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, useSession = true) {
     const id = ++this.#id;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, { resolve, reject });
-      this.#ws.send(JSON.stringify({ id, method, params }));
+      const payload = { id, method, params };
+      if (useSession && this.#sessionId) payload.sessionId = this.#sessionId;
+      this.#ws.send(JSON.stringify(payload));
     });
   }
 
@@ -90,21 +101,71 @@ class CdpClient {
   }
 }
 
-async function main() {
-  // 找到第一个 HLTV 页面
-  const pagesResp = await fetch(`${CDP}/json`);
-  const pages = await pagesResp.json();
-  const hltvPage = pages.find((p) => p.url.includes('hltv.org'));
+function readBrowserWsFromDevToolsActivePort() {
+  const candidates = [
+    join(homedir(), 'Library/Application Support/Google/Chrome/DevToolsActivePort'),
+    join(homedir(), 'hltv-real-chrome-profile/DevToolsActivePort'),
+  ];
+  for (const p of candidates) {
+    try {
+      const lines = readFileSync(p, 'utf8').trim().split(/\r?\n/);
+      if (lines.length >= 2 && lines[1].startsWith('/devtools/browser/')) {
+        return `ws://127.0.0.1:${lines[0]}${lines[1]}`;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+async function connectHltvPage() {
+  if (!CDP.startsWith('ws://') && !CDP.startsWith('wss://')) {
+    try {
+      const pagesResp = await fetch(`${CDP}/json`);
+      if (pagesResp.ok) {
+        const pages = await pagesResp.json();
+        const hltvPage = pages.find((p) => p.url.includes('hltv.org'));
+        if (!hltvPage) {
+          console.error('❌ 未找到 HLTV 页面。请在 Chrome 中打开 HLTV 并登录。');
+          process.exit(1);
+        }
+        console.log(`📌 复用页面：${hltvPage.title}`);
+        const client = new CdpClient(hltvPage.webSocketDebuggerUrl);
+        await client.ready();
+        return client;
+      }
+    } catch {}
+  }
+
+  const browserWs =
+    CDP.startsWith('ws://') || CDP.startsWith('wss://')
+      ? CDP
+      : readBrowserWsFromDevToolsActivePort();
+  if (!browserWs) {
+    console.error('❌ 无法连接 Chrome CDP（/json 不可用且未找到 DevToolsActivePort）。');
+    process.exit(1);
+  }
+  const client = new CdpClient(browserWs);
+  await client.ready();
+  const { targetInfos } = await client.send('Target.getTargets', {}, false);
+  const hltvPage = targetInfos.find((t) => t.type === 'page' && t.url.includes('hltv.org'));
   if (!hltvPage) {
     console.error('❌ 未找到 HLTV 页面。请在 Chrome 中打开 HLTV 并登录。');
     process.exit(1);
   }
   console.log(`📌 复用页面：${hltvPage.title}`);
+  const { sessionId } = await client.send(
+    'Target.attachToTarget',
+    { targetId: hltvPage.targetId, flatten: true },
+    false,
+  );
+  client.setSessionId(sessionId);
+  return client;
+}
 
-  const client = new CdpClient(hltvPage.webSocketDebuggerUrl);
-  await client.ready();
+async function main() {
+  const client = await connectHltvPage();
 
-  for (const stage of STAGES) {
+  for (const stage of stages) {
     if (only && stage.key !== only) continue;
 
     console.log(`\n🌐 导航到 ${stage.key}：${stage.url}`);
