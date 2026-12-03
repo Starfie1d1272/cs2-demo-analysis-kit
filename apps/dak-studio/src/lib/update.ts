@@ -2,8 +2,8 @@
  * 启动时检查是否有新版本。
  *
  * 设计要点（面向国内连通性）：
- * - **manifest 驱动**：先拉一份极小的 `latest.json`（发版时作为 GitHub Release 资产，
- *   挂在稳定地址 `releases/latest/download/latest.json`），不再依赖 `api.github.com`
+ * - **manifest 驱动**：先拉一份极小的 `latest-v2.json`（发版时作为 GitHub Release 资产，
+ *   挂在稳定地址 `releases/latest/download/latest-v2.json`），不再依赖 `api.github.com`
  *   （国内常被墙/限流）。
  * - **镜像失败转移**：manifest 与二进制都带一串镜像 URL，按顺序尝试，超时即切下一个。
  *   镜像清单写在 manifest 里（二进制），客户端只内置一份 bootstrap 列表（manifest 本身），
@@ -26,19 +26,13 @@ const RELEASES_LATEST_API = `https://api.github.com/repos/${OWNER_REPO}/releases
 /**
  * 自建 R2 镜像（Cloudflare R2 + 自定义域，国内可达，**最高优先级**）。
  * 与 ghproxy 前缀不同：R2 是完整 URL 的独立来源，路径约定见
- * docs/design/auto-update.md。manifest 固定挂在 `releases/latest.json`，
+ * docs/design/auto-update.md。manifest 固定挂在 `releases/latest-v2.json`，
  * 二进制资产路径由发版 CI（gen-update-manifest.mjs）写入 manifest 的 asset.urls。
  */
 export const R2_BASE = 'https://dakupdate.starfie1d.top';
 
 /** manifest 在 GitHub Release 上的稳定地址（权威源/兜底）。 */
-const MANIFEST_CANONICAL_STABLE = `https://github.com/${OWNER_REPO}/releases/latest/download/latest-v2.json`;
-
-export type UpdateChannel = 'stable' | 'beta';
-
-export function updateManifestPath(channel: UpdateChannel): string {
-  return channel === 'beta' ? 'releases/beta/latest.json' : 'releases/latest-v2.json';
-}
+const MANIFEST_CANONICAL = `https://github.com/${OWNER_REPO}/releases/latest/download/latest-v2.json`;
 
 /**
  * 镜像前缀：拼到 github.com 原始 URL 前形成代理 URL。
@@ -56,17 +50,15 @@ export const MANIFEST_MIRRORS: readonly string[] = [
  * manifest 拉取来源（完整 URL），顺序即优先级：
  *   R2（自建，国内可达）→ GitHub 直连 → ghproxy×3。
  */
-export function manifestSources(channel: UpdateChannel = 'stable'): string[] {
-  const r2 = `${R2_BASE}/${updateManifestPath(channel)}`;
-  if (channel === 'beta') return [r2];
-  return [r2, ...MANIFEST_MIRRORS.map((prefix) => withMirror(prefix, MANIFEST_CANONICAL_STABLE))];
+export function manifestSources(): string[] {
+  const r2 = `${R2_BASE}/releases/latest-v2.json`;
+  return [r2, ...MANIFEST_MIRRORS.map((prefix) => withMirror(prefix, MANIFEST_CANONICAL))];
 }
 
 /** 单个镜像 fetch 的超时（ms）。 */
 const FETCH_TIMEOUT_MS = 8000;
 
 export interface UpdateAsset {
-  kind?: 'runtime' | 'web';
   /** 文件名，如 dak-studio-windows-0.7.0.zip */
   name: string;
   /** 字节数（用于进度条与完整性粗校验）。 */
@@ -83,7 +75,7 @@ export interface UpdateManifest {
   notes?: string;
   publishedAt?: string;
   /** 平台 → 资产。当前只发 Windows。 */
-  assets: Partial<Record<'windows' | 'macos' | 'web', UpdateAsset>>;
+  assets: Partial<Record<'windows' | 'macos', UpdateAsset>>;
 }
 
 export interface UpdateInfo {
@@ -119,7 +111,7 @@ export function parseManifest(raw: unknown): UpdateManifest | null {
   if (!/^\d+\.\d+\.\d+/.test(version)) return null;
   const assetsRaw = (m.assets ?? {}) as Record<string, unknown>;
   const assets: UpdateManifest['assets'] = {};
-  for (const key of ['windows', 'macos', 'web'] as const) {
+  for (const key of ['windows', 'macos'] as const) {
     const a = assetsRaw[key] as Record<string, unknown> | undefined;
     if (
       a &&
@@ -129,7 +121,6 @@ export function parseManifest(raw: unknown): UpdateManifest | null {
       a.urls.every((u) => typeof u === 'string')
     ) {
       assets[key] = {
-        kind: key === 'web' ? 'web' : 'runtime',
         name: a.name,
         size: typeof a.size === 'number' ? a.size : 0,
         sha256: a.sha256.toLowerCase(),
@@ -163,8 +154,8 @@ async function fetchJson(url: string): Promise<unknown | null> {
 }
 
 /** 依次尝试各来源拉取并解析 manifest，第一份成功的即返回。 */
-async function fetchManifest(channel: UpdateChannel = 'stable'): Promise<UpdateManifest | null> {
-  for (const url of manifestSources(channel)) {
+async function fetchManifest(): Promise<UpdateManifest | null> {
+  for (const url of manifestSources()) {
     const raw = await fetchJson(url);
     const manifest = parseManifest(raw);
     if (manifest) return manifest;
@@ -173,7 +164,7 @@ async function fetchManifest(channel: UpdateChannel = 'stable'): Promise<UpdateM
 }
 
 /** 当前平台对应的资产 key。桌面壳目前只发 Windows。 */
-function currentPlatform(): 'windows' | 'macos' | null {
+export function currentPlatform(): 'windows' | 'macos' | null {
   if (typeof navigator === 'undefined') return null;
   const ua = navigator.userAgent.toLowerCase();
   if (ua.includes('win')) return 'windows';
@@ -184,24 +175,17 @@ function currentPlatform(): 'windows' | 'macos' | null {
 /**
  * 更新检查（浏览器 fetch 路径）：拉 manifest → 命中 → 返回；否则退 API。
  *
- * 桌面壳的桥优先检查在 App.tsx 的 doCheckUpdate 中处理（桥无 CORS 问题）；
+ * 桌面壳的桥优先检查在 use-desktop-updates.ts 中处理（桥无 CORS 问题）；
  * 本函数供 dev/浏览器模式及桥失败的降级使用。
  */
 export async function checkForUpdate(): Promise<UpdateInfo | null> {
-  return checkForUpdateOnChannel('stable');
-}
-
-export async function checkForUpdateOnChannel(
-  channel: UpdateChannel = 'stable',
-): Promise<UpdateInfo | null> {
-  const manifest = await fetchManifest(channel);
+  const manifest = await fetchManifest();
   if (manifest) {
     if (!semverLess(APP_VERSION, manifest.version)) return null;
     const platform = currentPlatform();
-    const asset = manifest.assets.web ?? (platform ? manifest.assets[platform] : undefined);
+    const asset = platform ? manifest.assets[platform] : undefined;
     return { latest: manifest.version, url: RELEASES_PAGE, notes: manifest.notes, asset };
   }
-  if (channel === 'beta') throw new Error('无法读取测试版更新信息');
   // 所有镜像都失败 → 退回 GitHub API（直连成功的网络仍可用）。
   return checkViaGitHubApi();
 }

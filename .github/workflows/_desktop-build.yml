@@ -1,0 +1,230 @@
+name: Desktop build
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+      candidate:
+        type: boolean
+        default: false
+      build_only:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      DESKTOP_TAG: ${{ inputs.tag }}
+      PACKAGE_CANDIDATE_TAG: ${{ inputs.candidate && inputs.tag || '' }}
+      PACKAGE_RELEASE_TAG: ${{ !inputs.candidate && inputs.tag || '' }}
+      PACKAGE_SKIP_VERSION_SYNC: "1"
+    steps:
+      - name: Exclude workspace from Windows Defender
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE" -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath "$env:RUNNER_TEMP" -ErrorAction SilentlyContinue
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.build_only && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          fetch-depth: 0
+
+      - name: Validate desktop tag
+        env:
+          BUILD_ONLY: ${{ inputs.build_only }}
+        run: |
+          if [[ -n "$PACKAGE_CANDIDATE_TAG" ]]; then
+            [[ "$DESKTOP_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]]
+          else
+            [[ "$DESKTOP_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          fi
+          if [[ "$BUILD_ONLY" == true ]]; then
+            git tag "$DESKTOP_TAG" HEAD
+          fi
+          [[ "$(git rev-parse HEAD)" == "$(git rev-parse "refs/tags/$DESKTOP_TAG^{commit}")" ]]
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          python-version: "3.14"
+
+      - name: Validate candidate version
+        if: inputs.candidate
+        run: |
+          node --input-type=module - "$DESKTOP_TAG" <<'NODE'
+          import { planVersionSync } from './scripts/sync-version.mjs';
+          const version = process.argv[2].slice(1).replace(/-rc\.[1-9]\d*$/, '');
+          const changes = planVersionSync(process.cwd(), version);
+          if (changes.length) throw new Error(`Candidate version ${version} is not synced: ${changes.map(x => x.rel).join(', ')}`);
+          NODE
+
+      - name: Extract release notes
+        if: runner.os == 'macOS'
+        run: |
+          id="${DESKTOP_TAG#v}"
+          version="${id%-rc.*}"
+          mkdir -p dist
+          awk -v ver="$version" '
+            index($0, "## [" ver "]") == 1 { section=1; next }
+            section && /^## \[/ { exit }
+            section { print }
+          ' CHANGELOG.md > dist/changelog-notes.txt
+          if ! grep -q '[^[:space:]]' dist/changelog-notes.txt; then
+            echo "::error::CHANGELOG.md is missing non-empty notes for v${version}"
+            exit 1
+          fi
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build Studio
+        run: bash scripts/package.sh
+
+      - name: Collect Studio DMG
+        if: runner.os == 'macOS'
+        run: |
+          id="${DESKTOP_TAG#v}"
+          if [[ -n "$PACKAGE_CANDIDATE_TAG" ]]; then
+            source="python/dist/dak-studio-$id"
+            lipo "$source/DAK Studio.app/Contents/MacOS/dak-studio" -verify_arch arm64
+            mv "$source/dak-studio-$id.dmg" "dist/dak-studio-$id-macos-arm64.dmg"
+          else
+            mv "python/dist/dak-studio-$id.dmg" dist/
+          fi
+
+      - name: Build Studio Windows distribution
+        if: runner.os == 'Windows'
+        run: |
+          id="${DESKTOP_TAG#v}"
+          version="${id%-rc.*}"
+          package_dir=python/dist
+          tris_dir="$HOME/.awpy/tris"
+          install_args=(--channel stable --asset-set cologne-major-2026-full)
+          if [[ -n "$PACKAGE_CANDIDATE_TAG" ]]; then
+            package_dir="python/dist/dak-studio-$id"
+            tris_dir=dist/tris
+            install_args=(--channel beta --candidate-tag "$DESKTOP_TAG")
+          fi
+
+          runtime="dak-studio-windows-$id.zip"
+          mkdir -p dist/events
+          test -s "$package_dir/dak-studio/dak-studio.exe"
+          (cd "$package_dir" && 7z a -mx=9 "$runtime" dak-studio)
+          mv "$package_dir/$runtime" dist/
+          uv run --project python python scripts/check-desktop-notices.py "dist/$runtime" studio
+
+          curl -fsSL --retry 5 --retry-all-errors https://dakupdate.starfie1d.top/tris/manifest.json -o dist/tris-manifest.json
+          node -e 'const { maps } = require("./dist/tris-manifest.json"); if (!maps || !Object.keys(maps).length) throw new Error("published tris manifest is empty");'
+          for slug in iem-cologne-major-2026-stage3 iem-cologne-major-2026-playoff; do
+            mkdir -p "dist/events/$slug"
+            curl -fsSL --retry 5 --retry-all-errors "https://dakupdate.starfie1d.top/events/$slug/$slug.zip" -o "dist/events/$slug/$slug.zip"
+          done
+          node scripts/gen-install-manifest.mjs --version "$version" --runtime-zip "dist/$runtime" \
+            --event-packages dist/events --tris-manifest dist/tris-manifest.json --out dist/install-manifest.json \
+            "${install_args[@]}"
+
+          if [[ -n "$PACKAGE_CANDIDATE_TAG" ]]; then
+            mkdir -p "$tris_dir"
+            uv run --project python python - <<'PY'
+          import hashlib, json, pathlib, subprocess
+
+          manifest = json.loads(pathlib.Path('dist/install-manifest.json').read_text())
+          for entry in manifest['requiredTris'].values():
+              dest = pathlib.Path('dist/tris', entry['name'])
+              subprocess.run(['curl', '-fsSL', '--retry', '5', '--retry-all-errors', entry['urls'][0], '-o', str(dest)], check=True)
+              data = dest.read_bytes()
+              if len(data) != entry['size'] or hashlib.sha256(data).hexdigest() != entry['sha256']:
+                  raise ValueError('tri integrity mismatch')
+          PY
+          fi
+          node scripts/assemble-full-zip.mjs --runtime-zip "dist/$runtime" --bundled-events dist/events \
+            --tris-manifest dist/tris-manifest.json --tris-dir "$tris_dir" --install-manifest dist/install-manifest.json --out dist/
+          uv run --project python python scripts/check-desktop-notices.py "dist/dak-studio-windows-$id-full.zip" studio
+
+          (cd python && uv run pyinstaller packaging/installer.spec --noconfirm --distpath dist)
+          mv python/dist/DAK-Studio-Setup.exe "dist/DAK-Studio-Setup-$id.exe"
+
+      - name: Verify candidate installer target
+        if: inputs.candidate && runner.os == 'Windows'
+        run: |
+          uv run --project python python - "$DESKTOP_TAG" "dist/DAK-Studio-Setup-${DESKTOP_TAG#v}.exe" <<'PY'
+          import json, pathlib, sys, tempfile
+          from PyInstaller.archive.readers import CArchiveReader
+
+          tag, exe = sys.argv[1:]
+          config = CArchiveReader(exe).extract('dak-installer-candidate.json')
+          if json.loads(config) != {'tag': tag}:
+              raise ValueError('Embedded installer tag mismatch')
+          manifest = json.loads(pathlib.Path('dist/install-manifest.json').read_text())
+          version = tag[1:].split('-rc.', 1)[0]
+          base_url = f'https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/download/{tag}'
+          if (manifest['appVersion'] != version or len(manifest['bundledEvents']) != 2
+                  or manifest['runtime']['urls'] != [f"{base_url}/dak-studio-windows-{tag[1:]}.zip"]):
+              raise ValueError('Candidate install manifest mismatch')
+          with tempfile.TemporaryDirectory() as temp:
+              pathlib.Path(temp, 'dak-installer-candidate.json').write_bytes(config)
+              sys._MEIPASS = temp
+              sys.frozen = True
+              from cs2dak import installer
+              expected = f'{base_url}/install-manifest.json'
+              if installer.MANIFEST_URL_VERSIONED != expected or installer.MANIFEST_URL_GITHUB_VERSIONED != expected:
+                  raise ValueError('Installer target mismatch')
+          PY
+
+      - name: Verify candidate portable startup
+        if: inputs.candidate && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $id = $env:DESKTOP_TAG.Substring(1)
+          7z x -y "dist/dak-studio-windows-$id-full.zip" "-o$env:RUNNER_TEMP/portable" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Portable extraction failed' }
+          $exe = Join-Path $env:RUNNER_TEMP 'portable/dak-studio/dak-studio.exe'
+          $p = Start-Process -FilePath $exe -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(90)
+            do { Start-Sleep -Seconds 2; $p.Refresh(); if ($p.HasExited) { throw 'Studio exited during startup' } } until ($p.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
+            if ($p.MainWindowHandle -eq 0 -or !$p.Responding) { throw 'Studio window did not become responsive' }
+          } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id -Force } }
+
+      - name: Build standalone RivalHub Demo Uploader
+        if: '!inputs.candidate'
+        run: |
+          bash scripts/package-uploader.sh
+          id="${DESKTOP_TAG#v}"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            mv "python/dist/rivalhub-demo-uploader-$id.dmg" dist/
+          else
+            mv "python/dist/rivalhub-demo-uploader-windows-$id.zip" "python/dist/RivalHub-Demo-Uploader-Setup-$id.exe" dist/
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.os }}
+          compression-level: 0
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            dist/install-manifest.json
+            dist/changelog-notes.txt
+          if-no-files-found: error
