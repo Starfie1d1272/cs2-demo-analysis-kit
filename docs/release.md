@@ -76,34 +76,25 @@ Changesets 管理的公共包；Changesets 显式关闭 private package versioni
    `.tri` 碰撞几何由独立资产发布路径维护。桌面版 release 复用已发布 R2 manifest，
    不在每次应用发版时重新生成或上传；客户端按需下载，缺失时按既有能力提示降级。
 
-6. 发布后无需额外通知。Release CI 会随产物生成 `latest.json` 更新 manifest，
-   同时发到 GitHub Release **并上传到 Cloudflare R2**
-   （`R2_*` secrets，`aws s3 cp --endpoint-url`）。DAK Studio 启动时按
-   **R2 → GitHub → ghproxy** 顺序拉取 manifest（失败转移，绕开 `api.github.com`），
-   旧版本侧栏出现更新入口：桌面壳（Windows）显示"更新到 vX.Y.Z"一键更新，否则退回手动下载链接。
-   机制详见 [`docs/design/auto-update.md`](design/auto-update.md)。
-   应用内更新会按 `release-update-policy.json` 自动决定优先发前端 `web` 小包还是完整
-   `runtime` zip；未知路径保守走 runtime。
+6. `Release` 与 `Desktop RC` 共用 `_desktop-build.yml` 生成桌面产物和安装清单。正式版生成
+   `latest-v2.json` 与 Uploader 清单，上传版本化 R2 资产和 GitHub Release；校验公开安装器
+   和清单后，依次更新 R2 的 `install-manifest.json`、`releases/uploader/latest.json`，
+   最后更新 `releases/latest-v2.json`。
 
-   0.8.6 起采用两个真实版本 manifest：旧客户端固定读取 `latest.json`，该入口保留
-   版本、日志和经过 size/SHA-256 校验的 `manualInstall`，不给不安全 relay 提供
-   `assets.windows/web`。旧版首次升级须关闭 Studio，运行本版 Web Installer，选择
-   原安装目录，保留 SQLite / Demo ZIP 与其他持久目录；旧嵌套安装含资料时停止并
-   给出恢复指引，不删除原目录。新 native runtime 暴露 `update_apply_runtime_safe`，
-   从 `latest-v2.json` 读取完整真实 runtime（以及未来允许的 web 资产），正常自动
-   更新继续可用。新版 web overlay 不能替旧 native 声明该能力。Beta 路径维持原入口。
+   DAK Studio 按 **R2 → GitHub → ghproxy** 顺序检查更新。Windows 应用内更新下载完整
+   runtime ZIP 并校验大小和 SHA-256。0.8.5 及更早版本升级时，请关闭 Studio，从正式
+   GitHub Release 下载本版 Web Installer，选择原安装目录以保留资料。
+   详见 [自动更新与资产分发](design/auto-update.md)。
 
-   **发版后验证（R2 链路）**：Release CI 会自动核 `latest.json` / `latest-v2.json` /
-   `install-manifest.json`、`releases/uploader/latest.json` 的版本，并校验
-   R2 runtime 与 Uploader Windows/macOS 产物的 size/sha256；本地手动复核可跑：
+   **发版后验证（R2 链路）**。Release CI 回读版本化资产和稳定清单。本地可核对 runtime：
 
    ```bash
    # 1) R2 上的 manifest 可访问
-   curl -fsSL https://dakupdate.starfie1d.top/releases/latest-v2.json | tee /tmp/latest.json
+   curl -fsSL https://dakupdate.starfie1d.top/releases/latest-v2.json | tee /tmp/latest-v2.json
    # 2) manifest 里第一个（R2）zip URL 可访问，且 sha256/size 与 manifest 一致
-   URL=$(node -p "require('/tmp/latest.json').assets.windows.urls[0]")
+   URL=$(node -p "require('/tmp/latest-v2.json').assets.windows.urls[0]")
    curl -fsSL "$URL" -o /tmp/dak.zip
-   node -e "const c=require('crypto'),f=require('fs'),m=require('/tmp/latest.json').assets.windows; \
+   node -e "const c=require('crypto'),f=require('fs'),m=require('/tmp/latest-v2.json').assets.windows; \
      const b=f.readFileSync('/tmp/dak.zip'); \
      console.assert(b.length===m.size,'size mismatch'); \
      console.assert(c.createHash('sha256').update(b).digest('hex')===m.sha256,'sha256 mismatch'); \
@@ -129,28 +120,11 @@ GitHub 自动生成的跨 tag `What's Changed`，避免历史 tag 范围与桌�
 
 ## 桌面候选（RC）
 
-RC 使用独立 `Desktop RC` workflow：先按正式流程核最终源码与 CI、同步尚未使用的数字桌面版本并提交；按上一正式 tag 到候选提交的完整变化维护 `CHANGELOG.md` 中该数字版本段，候选说明与正式发行共用该段，缺失或为空时停止。由发行负责人在最终冻结提交打 `vX.Y.Z-rc.N`（N 从 1 开始），推送后构建 Windows 与 Apple Silicon 候选产物，全部通过后统一创建 GitHub prerelease。当前稳定版为 0.8.8 时可考虑后续 `0.8.9-rc.N`，发行前仍须核实远端 tag 和版本。不要提前打 tag，也不要移动已有 tag。数字版本仍是应用内版本；候选 tag 与 build-info 的 revision/candidateTag 标明准确来源。同一数字版本的正式版不保证向已安装 RC 触发更新提示，正式版需要手动安装验证。
+RC 使用独立 `Desktop RC` workflow：先按正式流程核最终源码与 CI、同步尚未使用的数字桌面版本并提交；按上一正式 tag 到候选提交的完整变化维护 `CHANGELOG.md` 中该数字版本段，候选说明与正式发行共用该段，缺失或为空时停止。由发行负责人在最终冻结提交打 `vX.Y.Z-rc.N`（N 从 1 开始），推送后构建 Windows 与 Apple Silicon 候选产物，全部通过后统一创建 GitHub prerelease。发行前核实远端 tag 和版本。不要提前打 tag，也不要移动已有 tag。数字版本仍是应用内版本；候选 tag 与 build-info 的 revision/candidateTag 标明准确来源。同一数字版本的正式版不保证向已安装 RC 触发更新提示，正式版需要手动安装验证。
 
-候选流程核对 tag、全部私有版本及 clean checkout，复用桌面打包脚本，在 Windows 和 Apple Silicon 构建均成功后统一发布 runtime ZIP、完整便携 ZIP、候选联网安装器、安装清单和 DMG，并附 SHA-256。候选安装器只读取该候选 tag 的 GitHub 清单；应用数字版本仍为基础版本。候选不上传 R2、不更改正式更新 manifest、不发 npm，也不设为 latest。已有 release 不覆盖，RC1 保持原样；新流程使用后续 RC。构建为未签名，macOS 未公证；使用前备份资料，真实 Windows 安装和 macOS 安装仍须实机验收。
+候选流程核对 tag、全部私有版本及 clean checkout，通过共用构建工作流打包，在 Windows 和 Apple Silicon 构建均成功后统一发布 runtime ZIP、完整便携 ZIP、候选联网安装器、安装清单和 DMG，并附 SHA-256。候选安装器只读取该候选 tag 的 GitHub 清单；应用数字版本仍为基础版本。候选不上传 R2、不更改正式更新 manifest、不发 npm，也不设为 latest。已有 prerelease 的附件保持原样。构建为未签名，macOS 未公证；使用前备份资料，真实 Windows 安装和 macOS 安装仍须实机验收。
 
 失败后可手动 dispatch 同一个已存在的候选 tag；发布前先核实对应 GitHub prerelease 和附件状态。若已部分创建 Release，不要覆盖已有附件或移动 tag，先检查实际结果再决定恢复方式。
-
-## Windows 测试版更新
-
-不打正式 tag。手动触发 GitHub Actions 的 **Beta Update** workflow：
-
-- `version`：填一个比当前测试机版本大的数字版本（例如 `0.7.99` 或 `0.8.0`）；
-- `update_kind`：默认 `auto`，也可强制 `web` / `runtime`；
-- `base_ref`：auto 判断的 diff 基准，默认 `origin/main`。
-
-workflow 只面向 Windows 应用内测试：
-
-- `web`：只上传 `dak-studio-web-<version>.zip` 和 `releases/beta/latest.json`；
-- `runtime`：只上传 `dak-studio-windows-<version>.zip` 和 `releases/beta/latest.json`；
-- 不构建 macOS、installer、full zip、events、tris。
-
-Studio 里把「更新通道」切到「测试版」后，检查更新会读
-`https://dakupdate.starfie1d.top/releases/beta/latest.json`。
 
 ## npm 包发布（@cs2dak/*，Changesets + Trusted Publishing）
 
@@ -269,7 +243,7 @@ Windows Uploader 推荐入口为 `RivalHub-Demo-Uploader-Setup-X.Y.Z.exe`（完�
 
 本地产物置于 `python/dist/dak-studio-X.Y.Z-build-<12-char-sha>[-dirty]/`；macOS DMG 文件名同样带该标识，内部 app/exe 名称保持原样。dirty 标记不是工作树内容哈希，同一 revision 的多次 dirty 构建会覆盖同一路径。无 Git 元数据的源码归档使用 `build-unknown`，revision/dirty 为 null，侧栏与 summary 明确显示 unknown，不声称可追溯。
 
-正式 Release CI 显式传 `PACKAGE_RELEASE_TAG=vX.Y.Z`，保留原来的版本化 DMG 与 runtime 目录；匹配 tag/manifest/HEAD 且工作树 clean 才允许进入构建。仅 skip sync 不代表正式 release。CI 获取外部 tris manifest 放在捕获源码 provenance 之后，避免将生成的发布输入误记为源码修改。正式 Windows web patch 直接封装 `python/dist/dak-studio/_internal/studio_web` 内的已构建前端，检查同版本 clean release snapshot；不在下载资产后的新 CI step 重跑 Vite 或重新捕获 working-tree 状态。patch 与 runtime 的 build-info / frontend bytes 一致，只有 patch 额外生成的 version.json 不同。本地不传第四个 desktopWebDir 参数时仍可独立构建 patch。npm 包继续由 Changesets 独立管理，本流程不改变公共包版本。
+正式 Release CI 显式传 `PACKAGE_RELEASE_TAG=vX.Y.Z`，保留原来的版本化 DMG 与 runtime 目录；匹配 tag/manifest/HEAD 且工作树 clean 才允许进入构建。CI 获取外部 tris manifest 放在捕获源码 provenance 之后，避免将生成的发布输入误记为源码修改。
 
 `build-info` 的原独立回归测试也已在 #109 移除；修改 provenance 相关脚本时需针对性验证 metadata 与实际打包 frontend 的来源一致性，不以当前 suite 跑绿代替。本地 Linux PyInstaller smoke 验证打包 metadata / frontend；macOS DMG 拖拽安装、Windows GUI 启动与正式发布 qualification 仍需对应平台验收。
 

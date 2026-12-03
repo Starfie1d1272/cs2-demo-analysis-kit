@@ -8,10 +8,54 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      worker: ${{ steps.filter.outputs.worker }}
+      python: ${{ steps.filter.outputs.python }}
+      ts: ${{ steps.filter.outputs.ts }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 2
+      - uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
+        id: filter
+        with:
+          filters: |
+            worker:
+              - 'infra/event-upload-worker/**'
+              - '.github/workflows/ci.yml'
+            python:
+              - 'python/**'
+              - 'fixtures/input/**'
+              - '.github/workflows/ci.yml'
+            ts:
+              - 'packages/**'
+              - 'apps/**'
+              - 'scripts/**'
+              - 'fixtures/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'tsconfig*.json'
+              - '.prettierrc.json'
+              - '.prettierignore'
+              - 'vitest.config.ts'
+              - '.github/workflows/ci.yml'
+
   event-upload-worker:
     name: Event upload worker (typecheck · dry run)
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,6 +72,8 @@ jobs:
 
   typescript:
     name: TypeScript (typecheck · fast tests · build)
+    needs: changes
+    if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -50,7 +96,7 @@ jobs:
 
       - run: pnpm check:package-boundaries
 
-      - run: node --test scripts/legacy-update-first-hop.test.mjs scripts/npm-registry-visibility.test.mjs
+      - run: node --test scripts/npm-registry-visibility.test.mjs
 
       - name: Cold serial build before typecheck and tests
         run: pnpm build:serial
@@ -58,8 +104,6 @@ jobs:
       - run: pnpm typecheck
 
       - run: pnpm test:fast
-
-      - run: pnpm build:serial
 
       - name: Smoke packed maps in a clean consumer
         run: node scripts/maps-package-smoke.mjs
@@ -69,6 +113,8 @@ jobs:
 
   typescript-integration:
     name: TypeScript (integration tests)
+    needs: changes
+    if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,6 +134,8 @@ jobs:
 
   python:
     name: Python (pytest)
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

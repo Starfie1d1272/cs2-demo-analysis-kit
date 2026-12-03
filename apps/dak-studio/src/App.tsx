@@ -387,9 +387,7 @@ export function App() {
     dismissedVersion,
     setDismissedVersion,
     showLatestMsg,
-    updateChannel,
     doCheckUpdate,
-    changeUpdateChannel,
   } = useDesktopUpdates({ onError: setNotice });
   const [contextEditorOpen, setContextEditorOpen] = useState(false);
 
@@ -989,16 +987,6 @@ export function App() {
             <small title={BUILD_INFO.buildRevision ?? 'Git metadata unavailable'}>
               {BUILD_LABEL}
             </small>
-            <label className="stu-update-channel">
-              <span>更新通道</span>
-              <select
-                value={updateChannel}
-                onChange={(e) => changeUpdateChannel(e.target.value === 'beta' ? 'beta' : 'stable')}
-              >
-                <option value="stable">正式版</option>
-                <option value="beta">测试版</option>
-              </select>
-            </label>
             <div className="stu-foot-actions">
               <LibraryDirButton onError={setNotice} />
               <button

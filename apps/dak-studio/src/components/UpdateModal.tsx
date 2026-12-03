@@ -2,7 +2,6 @@ import { X, Download, ExternalLink } from 'lucide-react';
 import { type UpdateInfo, RELEASES_PAGE } from '../lib/update';
 import {
   applyUpdate,
-  applyWebUpdate,
   canSelfUpdate,
   downloadUpdate,
   type UpdateJobStatus,
@@ -27,10 +26,6 @@ export function UpdateModal({ update, onDismiss }: Props) {
 
   const canAuto = canSelfUpdate(update.asset);
   const asset = update.asset;
-  const manualUrl =
-    asset?.kind === 'runtime'
-      ? (asset.urls[0] ?? update.url ?? RELEASES_PAGE)
-      : update.url || RELEASES_PAGE;
 
   const runUpdate = useCallback(async () => {
     if (!asset) return;
@@ -43,15 +38,10 @@ export function UpdateModal({ update, onDismiss }: Props) {
         setBusy(false);
         return;
       }
-      const applied =
-        asset.kind === 'web'
-          ? await applyWebUpdate(result.jobId, update.latest)
-          : await applyUpdate(result.jobId);
+      const applied = await applyUpdate(result.jobId);
       if (!applied.ok) {
         setFailed(applied.error ?? '替换失败');
         setBusy(false);
-      } else if (asset.kind === 'web') {
-        window.location.reload();
       }
     } catch (err) {
       setFailed(err instanceof Error ? err.message : String(err));
@@ -60,21 +50,15 @@ export function UpdateModal({ update, onDismiss }: Props) {
   }, [asset]);
 
   const pct = job && job.state === 'downloading' ? Math.round(job.progress * 100) : null;
-  const actionLabel = !canAuto
-    ? '手动下载'
-    : !busy
-      ? asset?.kind === 'web'
-        ? `增量更新到 v${update.latest}`
-        : `更新到 v${update.latest}`
-      : job?.state === 'verifying'
-        ? '校验中…'
-        : job?.state === 'applying' || job?.state === 'ready'
-          ? asset?.kind === 'web'
-            ? '正在刷新…'
-            : '正在重启…'
-          : pct != null
-            ? `下载中 ${pct}%`
-            : '准备中…';
+  const actionLabel = !busy
+    ? `更新到 v${update.latest}`
+    : job?.state === 'verifying'
+      ? '校验中…'
+      : job?.state === 'applying' || job?.state === 'ready'
+        ? '正在重启…'
+        : pct != null
+          ? `下载中 ${pct}%`
+          : '准备中…';
 
   return (
     <div
@@ -115,7 +99,7 @@ export function UpdateModal({ update, onDismiss }: Props) {
             ) : (
               <a
                 className="stu-btn stu-btn-primary"
-                href={manualUrl}
+                href={update.url || RELEASES_PAGE}
                 target="_blank"
                 rel="noreferrer"
               >
