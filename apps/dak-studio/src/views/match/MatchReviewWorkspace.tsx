@@ -1,3 +1,4 @@
+import { useStudioMapAssets } from '../../lib/radar-assets';
 import type { MatchWorkspaceModel, WorkspaceSpatialPoint } from '@cs2dak/presentation';
 import { displayWeaponName, sideLabel, economyLabelCn } from '@cs2dak/presentation';
 import {
@@ -64,6 +65,7 @@ export function MatchReviewWorkspace({
   onStateChange: (next: MatchWorkspaceState) => void;
 }) {
   const state = normalizeMatchWorkspaceState(model, input);
+  const replayAssets = useStudioMapAssets(model.map.view.name);
   const setView = (view: WorkspaceView) =>
     onStateChange({
       ...state,
@@ -228,6 +230,8 @@ export function MatchReviewWorkspace({
             <ReplayViewer
               replay={model.replay}
               map={model.map.view}
+              assetProvider={replayAssets.provider}
+              verifiedAssets={replayAssets.verifiedAssets}
               state={state.replay}
               onStateChange={(replay) => onStateChange({ ...state, replay })}
             />

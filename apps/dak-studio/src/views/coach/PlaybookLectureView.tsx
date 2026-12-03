@@ -1,3 +1,4 @@
+import { useStudioMapAssets } from '../../lib/radar-assets';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { MapAnnotationCanvas, ReplayViewer } from '@cs2dak/react';
 import {
@@ -91,6 +92,7 @@ export function PlaybookLectureView({
     loaded.generation === analysis.generation
       ? loaded.model
       : null;
+  const replayAssets = useStudioMapAssets(model?.map.view.name);
   const detail =
     evidence && model?.rounds.find((r) => r.roundNumber === evidence.evidence.roundNumber);
   const previousReplay = state.replayEntryId === resolution?.currentEntryId ? state.replay : null;
@@ -247,6 +249,8 @@ export function PlaybookLectureView({
             <ReplayViewer
               replay={model.replay}
               map={model.map.view}
+              assetProvider={replayAssets.provider}
+              verifiedAssets={replayAssets.verifiedAssets}
               state={replay}
               onStateChange={(next) =>
                 onChange({

@@ -19,7 +19,15 @@ export const allowedDependencies = {
   'demo-io': ['@cs2dak/contract', '@cs2dak/core', 'jszip'],
   tournament: [],
   presentation: ['@cs2dak/maps', 'zod'],
-  react: ['@cs2dak/presentation', '@cs2dak/maps', 'lucide-react', 'react', 'react-dom'],
+  react: [
+    '@cs2dak/presentation',
+    '@cs2dak/maps',
+    '@cs2-toolkit/radar',
+    '@cs2-toolkit/game-data',
+    'lucide-react',
+    'react',
+    'react-dom',
+  ],
   analytics: [
     '@cs2dak/contract',
     '@cs2dak/core',

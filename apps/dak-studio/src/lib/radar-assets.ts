@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   checkMapAssetCompatibility,
   loadAssetProvider,
   type RadarAssetProvider,
+  type VerifiedMapAssets as RadarVerifiedMapAssets,
 } from '@cs2-toolkit/assets';
 import { getLatestSnapshot, resolveSnapshot } from '@cs2-toolkit/game-data';
 import { getMapCalibration, getMapDefinition, type MapCalibration } from '@cs2dak/maps/calibration';
@@ -24,6 +25,8 @@ export interface StudioMapAssetsResolution {
   calibration: MapCalibration | null;
   calibrationSha256: string | null;
   revision: string | null;
+  provider: RadarAssetProvider | null;
+  verifiedAssets: RadarVerifiedMapAssets | null;
   reason?: string;
 }
 
@@ -58,6 +61,8 @@ function unavailableResult(
     calibration: null,
     calibrationSha256: null,
     revision: null,
+    provider: null,
+    verifiedAssets: null,
     reason,
     ...extras,
   };
@@ -109,6 +114,8 @@ export function resolveStudioMapAssetsSync(
   }
 
   return {
+    provider,
+    verifiedAssets: compatibility.verifiedAssets ?? null,
     status: isExact ? 'Verified' : 'Reference',
     mapId: mapDef.id,
     upperUrl: urls.upperUrl,
@@ -172,35 +179,11 @@ export function useStudioMapAssets(
     };
   }, [provider]);
 
-  if (!mapName) {
-    return {
-      loading: false,
-      ...unavailableResult('missing-map-name'),
-    };
-  }
-
-  if (providerError) {
-    return {
-      loading: false,
-      ...unavailableResult(providerError),
-    };
-  }
-
-  if (!provider) {
-    return {
-      loading: true,
-      status: 'Unavailable',
-      mapId: null,
-      upperUrl: null,
-      lowerUrl: null,
-      calibration: null,
-      calibrationSha256: null,
-      revision: null,
-    };
-  }
-
-  return {
-    loading: false,
-    ...resolveStudioMapAssetsSync(mapName, provider, { gameBuild: context?.gameBuild }),
-  };
+  const gameBuild = context?.gameBuild;
+  return useMemo(() => {
+    if (!mapName) return { loading: false, ...unavailableResult('missing-map-name') };
+    if (providerError) return { loading: false, ...unavailableResult(providerError) };
+    if (!provider) return { loading: true, ...unavailableResult('asset-provider-unavailable') };
+    return { loading: false, ...resolveStudioMapAssetsSync(mapName, provider, { gameBuild }) };
+  }, [mapName, provider, providerError, gameBuild]);
 }
