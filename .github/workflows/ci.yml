@@ -47,6 +47,9 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - 'tsconfig*.json'
+              - '.prettierrc.json'
+              - '.prettierignore'
+              - 'vitest.config.ts'
               - '.github/workflows/ci.yml'
 
   event-upload-worker:
