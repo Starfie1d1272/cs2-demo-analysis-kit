@@ -311,7 +311,7 @@ function isFirearmWeapon(weapon: string): boolean {
   return FIREARM_WEAPONS.has(normalizeWeapon(weapon));
 }
 
-function flattenShots(pkg: DemoPackage): FlatShot[] {
+export function flattenShots(pkg: DemoPackage): FlatShot[] {
   const shots = pkg.shots;
   if (!shots) return [];
   const angleScale = shots.meta.angleScale || 10;
@@ -335,9 +335,9 @@ function flattenShots(pkg: DemoPackage): FlatShot[] {
         weapon,
         vx: track.vx[i] ?? 0,
         vy: track.vy[i] ?? 0,
-        x: (x[i] ?? 0) / coordScale,
-        y: (y[i] ?? 0) / coordScale,
-        z: (z[i] ?? 0) / coordScale,
+        x: (x[i] ?? 0) * coordScale,
+        y: (y[i] ?? 0) * coordScale,
+        z: (z[i] ?? 0) * coordScale,
         yaw: (yaw[i] ?? 0) / angleScale,
         pitch: (pitch[i] ?? 0) / angleScale,
       });

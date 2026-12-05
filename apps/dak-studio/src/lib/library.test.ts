@@ -27,7 +27,7 @@ describe("Demo import / rebuild lifecycle", () => {
     const factsStore = getFactsStore();
     try {
       expect(first.entry.builtWith?.factsRevision).toBe(ANALYSIS_MANIFEST.factsRevision);
-      expect(first.entry.builtWith?.formatVersion).toBe(ANALYSIS_MANIFEST.formatVersion);
+      expect(first.entry.builtWith?.formatVersion).toBe(ANALYSIS_MANIFEST.preferredFormatVersion);
       expect(isFactsStale(first.entry)).toBe(false);
 
       await updateDemoTags(id, ["edited"]);
