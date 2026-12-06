@@ -1,6 +1,6 @@
 # RivalHub Demo Uploader
 
-A small pywebview desktop client that exports local `.dem` recordings, builds the existing `rivalhub-demo-evidence/1` payload, and submits it to the connected RivalHub site. The package shares the evidence, matching, and HTTP client code with DAK Studio.
+A pywebview desktop client that exports local `.dem` recordings as 3.1 Research ZIPs or accepts existing 3.0 and 3.1 ZIPs from cs2df. After RivalHub confirms `rivalhub-demo-evidence/1`, the uploader sends the original ZIP bytes, with a 10 MiB archive limit. If archive storage fails, the confirmed result and any review issues stay visible. Retrying with the same demo SHA-256 sends just the ZIP when RivalHub reports a missing archive. An archive 404 from a server that omits archive status leaves the Evidence result intact. The package shares the evidence, matching, and HTTP client code with DAK Studio.
 
 ## Development
 
@@ -33,4 +33,4 @@ upload, and website-confirmation pass.
 
 The window explains the connection and upload steps. Each failed item shows its diagnostic code and a suggested next step; the upload list can open the connected RivalHub site. The **Export diagnostic log** button saves a rotating log from the user's application data directory. The log records task IDs, phases, parser errors, and HTTP status codes; it does not record bearer tokens, evidence bodies, or Demo contents.
 
-macOS stores the token in Keychain. Windows stores it in Credential Manager. Only the RivalHub address and pairing ID are kept in the application data directory. The generated ZIP is held in an app-owned temporary directory and removed after each Demo finishes or the app closes.
+macOS stores the token in Keychain. Windows stores it in Credential Manager. Only the RivalHub address and pairing ID are kept in the application data directory. The app exports or copies each ZIP into its temporary directory and removes it after each upload attempt or when the app closes.

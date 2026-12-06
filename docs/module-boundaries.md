@@ -40,7 +40,7 @@ pipeline 编排上述单场 / 跨场执行链
 | `@cs2dak/rivalhub-upload` | RivalHub 配对与 HTTP client、目标匹配、Evidence V1 producer；唯一共享上传语义 owner | 本地文件、UI、数据库、Library 持久化 | `rivalhub-demo-evidence/1` |
 | Node CLI                 | 将 TypeScript 包接入本地文件系统和自动化流程                    | 复制核心分析逻辑                            | 命令行输出与文件产物        |
 | DAK Studio（`apps/dak-studio`） | 本地 Demo 管理、导入、检索、比较和个人档案               | RivalHub 赛事业务、共享分析公式             | 独立本地产品                |
-| RivalHub Demo Uploader（`apps/rivalhub-uploader`） | 原生多选 `.dem`、逐场上传编排、连接与错误指导 | 本地 Library、replay、赛事管理、Evidence 语义 | 上传桌面应用 |
+| RivalHub Demo Uploader（`apps/rivalhub-uploader`） | 原生多选 `.dem` / `.zip`、逐场上传编排、连接与错误指导 | 本地 Library、replay、赛事管理、Evidence 语义 | 上传桌面应用 |
 | RivalHub                 | 赛事、赛季、身份、权限、持久化和公开展示                        | 复制 DAK 分析与评分逻辑                     | 赛事产品                    |
 | CS2 Insight Agent        | 高光录制软件，复用本仓库 demo 展示模块                          | 复制 Demo 解析与评分逻辑                    | 产品                        |
 

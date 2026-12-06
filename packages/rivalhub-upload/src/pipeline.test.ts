@@ -4,17 +4,24 @@ import { loadDemoPackageFromZip } from "@cs2dak/demo-io";
 import { rivalHubEventsResponseSchema, type RivalHubEventsResponse } from "./contract";
 import { buildRivalHubDemoEvidenceV1 } from "./evidence";
 import { uploadDemo, type UploadDependencies, type UploadUpdate } from "./pipeline";
-import { createRivalHubClient, requestJson, rivalHubEvidenceIdempotencyKey } from "./client";
+import { createRivalHubClient, requestJson, RivalHubHttpError, rivalHubEvidenceIdempotencyKey } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
 let zip: Uint8Array;
 let fixture: RivalHubEventsResponse;
 let hash: string;
+const importId = "10000000-0000-4000-8000-000000000099";
+let archiveMetadata: { demoSha256: string; schemaVersion: string; exporterVersion: string };
 beforeAll(async () => {
   zip = await readFile("fixtures/input/sample-2026-05-17_de_ancient_Team_Spirit_13-10_Team_Falcons.zip");
   const pkg = await loadDemoPackageFromZip(zip, { profile: "evidence" });
   hash = pkg.manifest.demo!.hash!;
+  archiveMetadata = {
+    demoSha256: hash,
+    schemaVersion: pkg.manifest.schemaVersion,
+    exporterVersion: `${pkg.manifest.exporter.name}/${pkg.manifest.exporter.version}`,
+  };
   fixture = rivalHubEventsResponseSchema.parse(JSON.parse(await readFile("fixtures/contracts/rivalhub-dak-events-1.json", "utf8")));
   const event = fixture.events[0]!;
   const map = event.series[0]!.maps[0]!;
@@ -52,13 +59,14 @@ function setup() {
   const requests: Array<{ path: string; body: unknown; key?: string }> = [];
   let attention = false;
   const client = createRivalHubClient(async <T,>(path: string, _method: string, body?: unknown, key?: string): Promise<T> => {
-    if (path === "/events?seriesDisposition=1") return structuredClone(data) as T;
+    if (path === "/events?seriesDisposition=1&archiveStatus=1") return structuredClone(data) as T;
     requests.push({ path, body, key });
     const target = (body as { target: { matchMapId: string } }).target;
     const map = data.events[0]!.series[0]!.maps.find(m => m.id === target.matchMapId)!;
     map.demoStatus = attention ? "needs_attention" : "synced"; map.demoSha256 = hash;
+    map.importId = importId;
     map.demoIssues = attention ? [{ code: "ROSTER_MISMATCH", message: "请核对选手名单" }] : [];
-    return { status: map.demoStatus, importId: "import", matchMapId: map.id, demoSha256: hash, issues: map.demoIssues } as T;
+    return { status: map.demoStatus, importId, matchMapId: map.id, demoSha256: hash, issues: map.demoIssues } as T;
   });
   const deps: UploadDependencies = {
     hash: vi.fn(async () => hash), exportZip: vi.fn(async () => zip), cleanup: vi.fn(async () => {}),
@@ -67,8 +75,126 @@ function setup() {
   return { data, deps, updates, requests, attention: () => { attention = true; } };
 }
 describe("standalone upload pipeline with real Demo + events contract", () => {
+  it("stores the original ZIP after confirming Evidence", async () => {
+    const s = setup();
+    const events = vi.fn(s.deps.events);
+    const uploadArchive = vi.fn(async () => {
+      expect(s.requests.map(({ path }) => path)).toEqual(["/evidence"]);
+      expect(events).toHaveBeenCalledTimes(2);
+      expect(s.updates.at(-1)?.phase).toBe("done");
+      expect(s.deps.cleanup).not.toHaveBeenCalled();
+      return { status: "stored" } as const;
+    });
+    await uploadDemo({ ...s.deps, events, uploadArchive });
+    expect(uploadArchive).toHaveBeenCalledExactlyOnceWith({ importId, ...archiveMetadata });
+    expect(events).toHaveBeenCalledTimes(2);
+    expect(s.updates.at(-1)?.phase).toBe("done");
+    expect(s.deps.cleanup).toHaveBeenCalledOnce();
+  });
+
+  it.each([false, true, undefined])("handles a synced SHA with hasArchive=%s", async hasArchive => {
+    const s = setup();
+    const map = s.data.events[0]!.series[0]!.maps[0]!;
+    Object.assign(map, {
+      demoStatus: "synced", demoSha256: hash, hasArchive, importId,
+    });
+    const uploadArchive = vi.fn(async () => ({ status: "already_stored" }) as const);
+    await uploadDemo({ ...s.deps, uploadArchive });
+    if (hasArchive === false) {
+      expect(s.deps.exportZip).toHaveBeenCalledOnce();
+      expect(uploadArchive).toHaveBeenCalledExactlyOnceWith({ importId: map.importId, ...archiveMetadata });
+      expect(s.updates.at(-1)).toMatchObject({
+        phase: "done", message: "已补充保存完整比赛数据包", archiveFailed: false,
+      });
+    } else {
+      expect(s.deps.exportZip).not.toHaveBeenCalled();
+      expect(uploadArchive).not.toHaveBeenCalled();
+      expect(s.updates.at(-1)).toMatchObject({ phase: "done", message: "这份 Demo 已上传，无需重复解析" });
+    }
+    expect(s.requests).toHaveLength(0);
+    expect(s.deps.cleanup).toHaveBeenCalledOnce();
+  });
+
+  it("retains done on archive failure and retries only the missing archive", async () => {
+    const s = setup();
+    s.data.events[0]!.series[0]!.maps[0]!.hasArchive = false;
+    const failure = new RivalHubHttpError(503, "Archive upload failed");
+    const uploadArchive = vi.fn(async () => ({ status: "stored" }) as const)
+      .mockRejectedValueOnce(failure)
+      .mockRejectedValueOnce(failure);
+    const warning = vi.fn();
+    const deps = { ...s.deps, uploadArchive, warning, receipt: undefined };
+    await uploadDemo(deps);
+    expect(s.updates.at(-1)).toMatchObject({
+      phase: "done", archiveFailed: true, message: expect.stringContaining("比赛已同步"),
+    });
+    expect(s.updates.at(-1)?.receipt?.response.importId).toBe(importId);
+    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ stage: "archive.upload", status: 503 }));
+    await uploadDemo(deps);
+    expect(s.updates.at(-1)).toMatchObject({ phase: "done", archiveFailed: true });
+    await uploadDemo(deps);
+    expect(s.updates.at(-1)).toMatchObject({ phase: "done", archiveFailed: false, message: "已补充保存完整比赛数据包" });
+    expect(uploadArchive).toHaveBeenLastCalledWith({ importId, ...archiveMetadata });
+    expect(uploadArchive).toHaveBeenCalledTimes(3);
+    expect(s.requests.map(({ path }) => path)).toEqual(["/evidence"]);
+    expect(s.deps.cleanup).toHaveBeenCalledTimes(3);
+  });
+
+  it("retains needs_attention and projected issues on archive failure and retry", async () => {
+    const s = setup();
+    s.attention();
+    const map = s.data.events[0]!.series[0]!.maps[0]!;
+    map.hasArchive = false;
+    const issues = [{ code: "SCORE_MISMATCH", message: "请核对比分" }];
+    const submit = s.deps.submit;
+    s.deps.submit = async (body, key) => {
+      const response = await submit(body, key);
+      map.demoIssues = issues;
+      return response;
+    };
+    const uploadArchive = vi.fn(async () => ({ status: "stored" }) as const)
+      .mockRejectedValueOnce(new RivalHubHttpError(503, "Archive upload failed"));
+    const deps = { ...s.deps, uploadArchive, warning: vi.fn() };
+    await uploadDemo(deps);
+    expect(s.updates.at(-1)).toMatchObject({
+      phase: "needs_attention", archiveFailed: true, response: { issues },
+      message: expect.stringContaining("比赛数据已送达"),
+    });
+    expect(s.updates.at(-1)?.message).toContain("SCORE_MISMATCH：请核对比分");
+    await uploadDemo(deps);
+    expect(s.updates.at(-1)).toMatchObject({
+      phase: "needs_attention", archiveFailed: false,
+      message: expect.stringContaining("SCORE_MISMATCH：请核对比分"),
+    });
+    expect(s.requests.map(({ path }) => path)).toEqual(["/evidence"]);
+  });
+
+  it.each([
+    { hasArchive: undefined, archiveFailed: undefined },
+    { hasArchive: false, archiveFailed: true },
+  ])("handles archive HTTP 404 when hasArchive=$hasArchive", async ({ hasArchive, archiveFailed }) => {
+    const s = setup();
+    s.data.events[0]!.series[0]!.maps[0]!.hasArchive = hasArchive;
+    const uploadArchive = vi.fn().mockRejectedValue(new RivalHubHttpError(
+      404, "Archive upload failed", undefined, "archive-request",
+    ));
+    const warning = vi.fn();
+    await uploadDemo({ ...s.deps, uploadArchive, warning });
+    expect(warning).toHaveBeenCalledWith(expect.objectContaining({
+      stage: "archive.upload", status: 404, requestId: "archive-request",
+    }));
+    expect(s.updates.at(-1)?.phase).toBe("done");
+    expect(s.updates.at(-1)?.archiveFailed).toBe(archiveFailed);
+    expect(s.updates.at(-1)?.message).toBe(archiveFailed
+      ? "比赛已同步，完整数据包保存失败，可重试补传。"
+      : "上传完成，网站已确认同步");
+    expect(uploadArchive).toHaveBeenCalledOnce();
+    expect(s.deps.cleanup).toHaveBeenCalledOnce();
+  });
+
   it.each(["network", "http", "projection"])("retains a POST receipt after %s confirmation failure; retry only queries status", async failure => {
     const s = setup();
+    s.deps.uploadArchive = vi.fn(async () => ({ status: "stored" }) as const);
     const events = s.deps.events;
     let reads = 0;
     s.deps.events = async () => {
@@ -91,6 +217,7 @@ describe("standalone upload pipeline with real Demo + events contract", () => {
     expect(s.updates.at(-1)?.phase).toBe("done");
     expect(s.requests).toHaveLength(1);
     expect(s.deps.exportZip).toHaveBeenCalledOnce();
+    expect(s.deps.uploadArchive).not.toHaveBeenCalled();
   });
   it("rejects a changed file on receipt retry without another POST", async () => {
     const s = setup(); await uploadDemo(s.deps);

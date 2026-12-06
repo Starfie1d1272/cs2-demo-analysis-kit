@@ -54,7 +54,7 @@ class UploaderTransport:
                     self._pool = urllib3.PoolManager(**options)
                 self._route = route
             # Socket inactivity budgets, not an overall wall-clock deadline.
-            read_timeout = 90 if path == "/evidence" else 15
+            read_timeout = 90 if path == "/evidence" or method == "PUT" else 15
             return self._pool.request(
                 method,
                 origin + "/api/integrations/dak" + path,

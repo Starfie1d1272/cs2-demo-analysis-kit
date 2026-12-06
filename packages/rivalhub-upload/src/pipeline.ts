@@ -1,5 +1,9 @@
 import { normalizeDiagnostic, type SafeDiagnostic } from './diagnostics';
-import { loadDemoPackageFromZip } from '@cs2dak/demo-io';
+import {
+  loadDemoManifestFromZip,
+  loadDemoPackageFromZip,
+  type DemoManifest,
+} from '@cs2dak/demo-io';
 import {
   buildRivalHubDemoEvidenceV1,
   resolveRivalHubParticipants,
@@ -36,6 +40,7 @@ export interface UploadUpdate {
   target?: RivalHubMatchCandidate;
   response?: EvidenceSubmissionResponse;
   receipt?: UploadReceipt;
+  archiveFailed?: boolean;
 }
 export interface UploadDependencies {
   receipt?: UploadReceipt;
@@ -45,6 +50,12 @@ export interface UploadDependencies {
   cleanup(): Promise<void>;
   events(): Promise<RivalHubEventsResponse>;
   submit(evidence: unknown, key: string): Promise<EvidenceSubmissionResponse>;
+  uploadArchive?(args: {
+    importId: string;
+    demoSha256: string;
+    schemaVersion: string;
+    exporterVersion: string;
+  }): Promise<{ status: 'stored' | 'already_stored' }>;
   choose(candidates: RivalHubMatchCandidate[]): Promise<RivalHubMatchCandidate | null>;
   update(update: UploadUpdate): void;
 }
@@ -66,7 +77,7 @@ async function confirmSubmission(
   deps: UploadDependencies,
   receipt: UploadReceipt,
   hash: string,
-): Promise<void> {
+): Promise<UploadUpdate> {
   const { target, response, match } = receipt;
   deps.update({
     phase: 'uploading',
@@ -111,16 +122,20 @@ async function confirmSubmission(
   }
   const issues = confirmed.map.demoIssues.length ? confirmed.map.demoIssues : response.issues;
   const needsAttention = confirmed.map.demoStatus === 'needs_attention';
-  deps.update({
+  const update: UploadUpdate = {
     phase: needsAttention ? 'needs_attention' : 'done',
-    message: needsAttention
-      ? issues.map((i) => `${i.code}：${i.message}`).join('；') || '网站需要人工核对比赛数据'
-      : '上传完成，网站已确认同步',
+    message: needsAttention ? attentionMessage(issues) : '上传完成，网站已确认同步',
     match,
     target,
     response: { ...response, issues },
     receipt,
-  });
+  };
+  deps.update(update);
+  return update;
+}
+
+function attentionMessage(issues: EvidenceSubmissionResponse['issues']): string {
+  return issues.map((i) => `${i.code}：${i.message}`).join('；') || '网站需要人工核对比赛数据';
 }
 
 export function uploadCandidates(response: RivalHubEventsResponse): RivalHubMatchCandidate[] {
@@ -129,6 +144,44 @@ export function uploadCandidates(response: RivalHubEventsResponse): RivalHubMatc
       .filter((series) => series.status !== 'cancelled')
       .flatMap((series) => series.maps.map((map) => ({ series, map, eventTeams: event.teams }))),
   );
+}
+
+function requireDemoHash(manifest: DemoManifest, hash: string): void {
+  if (manifest.demo?.hash !== hash)
+    throw new Error('DEMO_CHANGED：Demo 在解析期间发生变化，请重新选择文件');
+}
+
+function archiveRequest(manifest: DemoManifest, importId: string, demoSha256: string) {
+  return {
+    importId,
+    demoSha256,
+    schemaVersion: manifest.schemaVersion,
+    exporterVersion: `${manifest.exporter.name}/${manifest.exporter.version}`,
+  };
+}
+
+async function saveArchive(
+  deps: UploadDependencies,
+  confirmed: UploadUpdate,
+  upload: () => Promise<unknown>,
+): Promise<boolean> {
+  try {
+    await upload();
+    return true;
+  } catch (error) {
+    observe(deps, error, 'archive.upload');
+    if (confirmed.target?.map.hasArchive === undefined && normalizeDiagnostic(error).status === 404)
+      return false;
+    deps.update({
+      ...confirmed,
+      archiveFailed: true,
+      message:
+        confirmed.phase === 'needs_attention'
+          ? `比赛数据已送达。完整数据包保存失败，可重试补传。${confirmed.message}`
+          : '比赛已同步，完整数据包保存失败，可重试补传。',
+    });
+    return false;
+  }
 }
 
 /** One Demo at a time. The shell owns file selection, byte transport and cleanup. */
@@ -148,11 +201,47 @@ export async function uploadDemo(deps: UploadDependencies): Promise<void> {
     }
     const candidates = uploadCandidates(await deps.events());
     const sameHash = candidates.filter((c) => c.map.demoSha256 === hash);
-    if (sameHash.length === 1 && sameHash[0]!.map.demoStatus === 'synced') {
+    const existing = sameHash.length === 1 ? sameHash[0] : undefined;
+    const uploadArchive = deps.uploadArchive?.bind(deps);
+    if (existing && uploadArchive) {
+      const { demoStatus, importId, hasArchive, demoIssues } = existing.map;
+      if (
+        (demoStatus === 'synced' || demoStatus === 'needs_attention') &&
+        hasArchive === false &&
+        importId
+      ) {
+        const needsAttention = demoStatus === 'needs_attention';
+        const confirmed: UploadUpdate = {
+          phase: needsAttention ? 'needs_attention' : 'done',
+          message: needsAttention ? attentionMessage(demoIssues) : '这份 Demo 已上传',
+          target: existing,
+        };
+        const stored = await saveArchive(deps, confirmed, async () => {
+          const manifest = await loadDemoManifestFromZip(await deps.exportZip());
+          requireDemoHash(manifest, hash);
+          deps.update({
+            phase: 'uploading',
+            message: '正在补充保存完整比赛数据包',
+            target: existing,
+          });
+          await uploadArchive(archiveRequest(manifest, importId, hash));
+        });
+        if (stored)
+          deps.update({
+            ...confirmed,
+            message: needsAttention
+              ? `已补充保存完整比赛数据包。${confirmed.message}`
+              : '已补充保存完整比赛数据包',
+            archiveFailed: false,
+          });
+        return;
+      }
+    }
+    if (existing?.map.demoStatus === 'synced') {
       deps.update({
         phase: 'done',
         message: '这份 Demo 已上传，无需重复解析',
-        target: sameHash[0],
+        target: existing,
       });
       return;
     }
@@ -161,8 +250,7 @@ export async function uploadDemo(deps: UploadDependencies): Promise<void> {
       profile: 'evidence',
       onDiagnostic: (diagnostic) => observe(deps, diagnostic),
     });
-    if (pkg.manifest.demo?.hash !== hash)
-      throw new Error('DEMO_CHANGED：Demo 在解析期间发生变化，请等待录制结束后重新选择');
+    requireDemoHash(pkg.manifest, hash);
     const label = `${pkg.match.teamA.name ?? '队伍 A'} vs ${pkg.match.teamB.name ?? '队伍 B'} · ${pkg.match.mapName}`;
     deps.update({ phase: 'matching', message: '正在查找对应的赛事比赛', match: label });
     const match = matchRivalHubMap(pkg, candidates, { demoSha256: hash });
@@ -229,7 +317,17 @@ export async function uploadDemo(deps: UploadDependencies): Promise<void> {
     );
     if (response.matchMapId !== selected.map.id || response.demoSha256 !== hash)
       throw new Error('RESPONSE_MISMATCH：网站返回的比赛或 Demo 标识不一致，请联系管理员');
-    await confirmSubmission(deps, { target: selected, response, match: label }, hash);
+    const confirmed = await confirmSubmission(
+      deps,
+      { target: selected, response, match: label },
+      hash,
+    );
+    const { importId } = response;
+    if (importId && uploadArchive) {
+      await saveArchive(deps, confirmed, () =>
+        uploadArchive(archiveRequest(pkg.manifest, importId, hash)),
+      );
+    }
   } finally {
     try {
       await deps.cleanup();

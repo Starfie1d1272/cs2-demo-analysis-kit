@@ -8,6 +8,8 @@ import http.client
 import json
 import logging
 import os
+import re
+import shutil
 import stat
 import sys
 import tempfile
@@ -15,6 +17,8 @@ import threading
 import urllib.parse
 import uuid
 import webbrowser
+import zipfile
+import zlib
 from pathlib import Path
 
 import urllib3
@@ -27,6 +31,7 @@ from cs2dak.credentials import (
     _windows_credential_get,
     _windows_credential_set,
 )
+from cs2dak.cs2df_runner import export_dem_to_zip
 from cs2dak.diagnostics import (
     export_logs as export_safe_logs,
 )
@@ -35,11 +40,13 @@ from cs2dak.diagnostics import (
     safe_metadata,
     sanitize_text,
 )
-from cs2dak.cs2df_runner import export_dem_to_zip
 from cs2dak.uploader_transport import UploaderTransport
 
 SERVICE = "com.starfie1d.rivalhub-demo-uploader"
 PREFIX = "/api/integrations/dak"
+MAX_ARCHIVE_BYTES = 10 * 1024 * 1024
+MAX_MANIFEST_BYTES = 1024 * 1024
+SHA256 = re.compile(r"[0-9a-f]{64}")
 log = logging.getLogger("rivalhub-uploader")
 
 
@@ -209,13 +216,63 @@ class UploaderApi:
             ("/pairing/poll", "POST"),
             ("/events", "GET"),
             ("/events?seriesDisposition=1", "GET"),
+            ("/events?seriesDisposition=1&archiveStatus=1", "GET"),
             ("/evidence", "POST"),
         }
-        if (path, method) not in allowed or not self._origin:
+        if (path, method) not in allowed:
             raise ValueError("不支持的请求")
-        origin = self._origin
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
-        if path in {"/events", "/events?seriesDisposition=1", "/evidence"}:
+        if key:
+            headers["Idempotency-Key"] = key
+        return self._request(
+            path,
+            method,
+            headers,
+            body,
+            authenticated=not path.startswith("/pairing/"),
+        )
+
+    def upload_archive(
+        self, key: str, import_id: str, demo_sha256: str, schema_version: str, exporter_version: str
+    ) -> dict:
+        try:
+            archive_import_id = uuid.UUID(import_id)
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise ValueError("INVALID_IMPORT_ID：网站返回的归档导入 ID 无效") from exc
+        if not isinstance(demo_sha256, str) or not SHA256.fullmatch(demo_sha256):
+            raise ValueError("INVALID_DEMO_SHA256：Demo SHA-256 格式无效")
+        if schema_version not in {"cs2-demo-format/3.0", "cs2-demo-format/3.1"}:
+            raise ValueError("INVALID_ZIP_MANIFEST：仅支持 3.0 和 3.1 ZIP")
+        if not isinstance(exporter_version, str) or not re.fullmatch(
+            r"[!-~]+/[!-~]+", exporter_version
+        ):
+            raise ValueError("INVALID_ZIP_MANIFEST：导出器版本格式无效")
+        if key not in self._files or self._jobs.get(key, {}).get("state") != "done":
+            raise ValueError("ARCHIVE_NOT_READY：临时 ZIP 尚未就绪")
+        try:
+            with (Path(self._temp.name) / key).open("rb") as source:
+                body = source.read(MAX_ARCHIVE_BYTES + 1)
+        except FileNotFoundError as exc:
+            raise ValueError("ARCHIVE_NOT_READY：临时 ZIP 已不存在，请重试") from exc
+        if len(body) > MAX_ARCHIVE_BYTES:
+            raise ValueError("ARCHIVE_TOO_LARGE：完整比赛数据包超过 10 MiB")
+        headers = {
+            "Content-Type": "application/zip",
+            "Accept": "application/json",
+            "X-Demo-Sha256": demo_sha256,
+            "X-Archive-Sha256": hashlib.sha256(body).hexdigest(),
+            "X-Schema-Version": schema_version,
+            "X-Exporter-Version": exporter_version,
+        }
+        return self._request(f"/imports/{archive_import_id}/archive", "PUT", headers, body)
+
+    def _request(
+        self, path: str, method: str, headers: dict, body, *, authenticated: bool = True
+    ) -> dict:
+        origin = self._origin
+        if not origin:
+            raise ValueError("不支持的请求")
+        if authenticated:
             token = credential(origin)
             if not token:
                 return {
@@ -223,8 +280,6 @@ class UploaderApi:
                     "body": {"error": {"message": "授权不存在，请重新连接 RivalHub"}},
                 }
             headers["Authorization"] = f"Bearer {token}"
-        if key:
-            headers["Idempotency-Key"] = key
         status = 0
         request_id = ""
 
@@ -265,13 +320,9 @@ class UploaderApi:
             return result
 
         try:
-            response = self._transport.request(
-                origin,
-                path,
-                method,
-                headers,
-                json.dumps(body).encode() if body is not None else None,
-            )
+            if body is not None and headers["Content-Type"] == "application/json":
+                body = json.dumps(body).encode()
+            response = self._transport.request(origin, path, method, headers, body)
             return response_data(response, response.status)
         except (
             OSError,
@@ -298,7 +349,9 @@ class UploaderApi:
 
         try:
             paths = self._window.create_file_dialog(
-                webview.FileDialog.OPEN, allow_multiple=True, file_types=("CS2 Demo (*.dem)",)
+                webview.FileDialog.OPEN,
+                allow_multiple=True,
+                file_types=("CS2 Demo or Research ZIP (*.dem;*.zip)",),
             )
         except Exception as error:  # native dialog boundary
             log_failure(log, error, "selection.dialog")
@@ -309,7 +362,7 @@ class UploaderApi:
         result = []
         for ordinal, value in enumerate(paths, 1):
             path = Path(value)
-            if path.suffix.lower() != ".dem":
+            if path.suffix.lower() not in {".dem", ".zip"}:
                 log.info(
                     "selection code=FILE_EXTENSION_REJECTED stage=selection.filter item=%d", ordinal
                 )
@@ -333,7 +386,7 @@ class UploaderApi:
             result.append({"id": key, "name": path.name})
         if not result:
             raise RuntimeError(
-                "FILE_SELECTION_REJECTED：所选文件均无法使用，请选择存在且可读取的 .dem 文件"
+                "FILE_SELECTION_REJECTED：所选文件均无法使用，请选择可读取的 .dem 或 .zip 文件"
             )
         log.info(
             "selection stage=selection.filter accepted=%d rejected=%d",
@@ -343,8 +396,33 @@ class UploaderApi:
         return result
 
     def hash_demo(self, key: str) -> str:
-        with self._files[key].open("rb") as source:
-            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        path = self._files[key]
+        if path.suffix.lower() == ".zip":
+            try:
+                with zipfile.ZipFile(path) as archive, archive.open("manifest.json") as source:
+                    raw = source.read(MAX_MANIFEST_BYTES + 1)
+                if len(raw) > MAX_MANIFEST_BYTES:
+                    raise ValueError("manifest.json 超过 1 MiB")
+                digest = json.loads(raw)["demo"]["hash"]
+                if not isinstance(digest, str) or not SHA256.fullmatch(digest):
+                    raise ValueError("demo.hash 必须是 64 位小写十六进制")
+            except (
+                OSError,
+                EOFError,
+                zipfile.BadZipFile,
+                zlib.error,
+                KeyError,
+                ValueError,
+                TypeError,
+                RuntimeError,
+            ) as exc:
+                log_failure(log, exc, "hash.manifest")
+                raise ValueError(
+                    "INVALID_ZIP_MANIFEST：无法读取有效的 manifest.json 或 demo.hash，请重新导出 ZIP"
+                ) from exc
+        else:
+            with path.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
         log.info("demo=%s hash complete", key)
         return digest
 
@@ -352,6 +430,8 @@ class UploaderApi:
         with self._lock:
             if self._closed:
                 raise RuntimeError("上传器正在关闭")
+            if key not in self._files:
+                raise ValueError("未知 Demo")
             if any(job["state"] == "running" for job in self._jobs.values()):
                 raise RuntimeError("已有 Demo 正在解析，请稍候")
             self._jobs[key] = {"state": "running", "progress": 0, "stage": "正在读取 Demo"}
@@ -371,14 +451,18 @@ class UploaderApi:
                 self._jobs[key].update(stage=stage, progress=fraction)
                 log.info("demo=%s export stage=%s progress=%.3f", key, stage, fraction)
 
-            export_dem_to_zip(
-                self._files[key],
-                temp_out,
-                research=False,
-                compress_level=3,
-                progress=progress,
-                cancel_event=self._cancel_event,
-            )
+            source = self._files[key]
+            if source.suffix.lower() == ".zip":
+                shutil.copyfile(source, temp_out)
+            else:
+                export_dem_to_zip(
+                    source,
+                    temp_out,
+                    research=True,
+                    compress_level=6,
+                    progress=progress,
+                    cancel_event=self._cancel_event,
+                )
             size = temp_out.stat().st_size
             with self._lock:
                 if self._closed:
@@ -387,7 +471,7 @@ class UploaderApi:
                 temp_out.replace(final_out)
                 self._jobs[key].update(state="done", size=size, progress=1)
             log.info("demo=%s export complete bytes=%d", key, size)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - deliver worker failures to the polling client.
             temp_out.unlink(missing_ok=True)
             failure = log_failure(log, exc, "export:" + self._jobs[key].get("stage", "parse"))
             failure.update(code="PARSE_FAILED", fileId=key)
@@ -421,8 +505,6 @@ class UploaderApi:
 
     def record(self, key: str, phase: str, code: str = "", diagnostic=None) -> bool:
         # Only controlled identifiers; never accept arbitrary response bodies or tokens into logs.
-        import re
-
         if not all(re.fullmatch(r"[A-Za-z0-9_-]{0,64}", value) for value in (key, phase, code)):
             return False
         log.info(

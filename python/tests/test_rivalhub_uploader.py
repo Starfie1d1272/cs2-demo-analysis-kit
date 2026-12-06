@@ -4,15 +4,15 @@ import base64
 import hashlib
 import json
 import threading
-from types import SimpleNamespace
+import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
-import zipfile
-from cs2dak import updater
 from cs2dak import rivalhub_uploader as uploader
+from cs2dak import updater
 
 
 @pytest.fixture
@@ -65,8 +65,8 @@ def test_file_hash_chunks_and_cleanup(api, tmp_path, monkeypatch):
         cancel_event=None,
     ):
         assert Path(dem_path) == source
-        assert research is False
-        assert compress_level == 3
+        assert research is True
+        assert compress_level == 6
         assert cancel_event is api._cancel_event
         if progress is not None:
             progress("open demo", 0.05)
@@ -84,6 +84,118 @@ def test_file_hash_chunks_and_cleanup(api, tmp_path, monkeypatch):
     api.cleanup("demo")
     assert list(Path(api._temp.name).iterdir()) == []
     assert source.read_bytes() == b"raw demo"
+
+
+@pytest.mark.parametrize("schema", ["cs2-demo-format/3.0", "cs2-demo-format/3.1"])
+def test_zip_selection_hash_copy_and_archive_upload(api, tmp_path, monkeypatch, schema):
+    import webview
+    from webview.util import parse_file_type
+
+    demo_hash = "a" * 64
+    exporter = "cs2df/5.0.1"
+    import_id = "10000000-0000-4000-8000-000000000099"
+    source = tmp_path / "existing.ZIP"
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr(
+            "manifest.json",
+            json.dumps({"schemaVersion": schema, "demo": {"hash": demo_hash}}),
+        )
+    payload = source.read_bytes()
+    api._window = Mock()
+    api._window.create_file_dialog.return_value = [str(source)]
+    export = Mock()
+    monkeypatch.setattr(uploader, "export_dem_to_zip", export)
+    (selected,) = api.select_demos()
+    api._window.create_file_dialog.assert_called_once_with(
+        webview.FileDialog.OPEN,
+        allow_multiple=True,
+        file_types=("CS2 Demo or Research ZIP (*.dem;*.zip)",),
+    )
+    (file_filter,) = api._window.create_file_dialog.call_args.kwargs["file_types"]
+    assert parse_file_type(file_filter)[1] == "*.dem;*.zip"
+    key = selected["id"]
+    assert selected["name"] == source.name
+    assert api.hash_demo(key) == demo_hash
+    api._jobs[key] = {"state": "running"}
+    api._export(key)
+    export.assert_not_called()
+    assert api.export_status(key)["state"] == "done"
+    assert api.export_status(key)["size"] == len(payload)
+
+    api.configure("https://example.com")
+    monkeypatch.setattr(uploader, "credential", lambda origin: "test-token")
+    archive_hash = hashlib.sha256(payload).hexdigest()
+    response = {
+        "status": "stored",
+        "importId": import_id,
+        "archiveSha256": archive_hash,
+        "byteSize": len(payload),
+    }
+    request = Mock(
+        return_value=SimpleNamespace(
+            data=json.dumps(response).encode(),
+            status=200,
+            headers={"X-Request-Id": "archive-test"},
+        )
+    )
+    monkeypatch.setattr(api._transport, "request", request)
+    assert api.upload_archive(key, import_id, demo_hash, schema, exporter) == {
+        "status": 200,
+        "requestId": "archive-test",
+        "body": response,
+    }
+    request.assert_called_once_with(
+        "https://example.com",
+        f"/imports/{import_id}/archive",
+        "PUT",
+        {
+            "Content-Type": "application/zip",
+            "Accept": "application/json",
+            "Authorization": "Bearer test-token",
+            "X-Demo-Sha256": demo_hash,
+            "X-Archive-Sha256": archive_hash,
+            "X-Schema-Version": schema,
+            "X-Exporter-Version": exporter,
+        },
+        payload,
+    )
+    api.cleanup(key)
+    assert not list(Path(api._temp.name).iterdir())
+    assert source.read_bytes() == payload
+
+
+@pytest.mark.parametrize(
+    "manifest", [None, b"bad json", b'{"demo":{}}', b'{"demo":{"hash":"BAD"}}']
+)
+def test_zip_rejects_invalid_manifest(api, tmp_path, manifest):
+    source = tmp_path / "bad.zip"
+    with zipfile.ZipFile(source, "w") as archive:
+        if manifest is not None:
+            archive.writestr("manifest.json", manifest)
+    api._files["demo"] = source
+    with pytest.raises(ValueError, match="INVALID_ZIP_MANIFEST"):
+        api.hash_demo("demo")
+
+
+def test_archive_rejects_invalid_identity_and_unready_or_oversized_zip(api, monkeypatch):
+    import_id = "10000000-0000-4000-8000-000000000099"
+    demo_hash = "a" * 64
+    zip_path = Path(api._temp.name) / "demo"
+    api._files["demo"] = Path("source.zip")
+    request = Mock()
+    monkeypatch.setattr(api._transport, "request", request)
+    with pytest.raises(ValueError, match="INVALID_IMPORT_ID"):
+        api.upload_archive("demo", "../../evidence", demo_hash, "cs2-demo-format/3.1", "cs2df/5")
+    with pytest.raises(ValueError, match="INVALID_DEMO_SHA256"):
+        api.upload_archive("demo", import_id, demo_hash.upper(), "cs2-demo-format/3.1", "cs2df/5")
+    with pytest.raises(ValueError, match="ARCHIVE_NOT_READY"):
+        api.upload_archive("demo", import_id, demo_hash, "cs2-demo-format/3.1", "cs2df/5")
+    with zip_path.open("wb") as file:
+        file.truncate(10 * 1024 * 1024 + 1)
+    api._jobs["demo"] = {"state": "done"}
+    with pytest.raises(ValueError, match="ARCHIVE_TOO_LARGE"):
+        api.upload_archive("demo", import_id, demo_hash, "cs2-demo-format/3.1", "cs2df/5")
+    request.assert_not_called()
 
 
 def test_close_rejects_new_exports_and_joins_concurrent_start_without_race(
@@ -161,7 +273,10 @@ def test_safe_extract_rejects_path_traversal(tmp_path: Path) -> None:
     assert not (tmp_path / "escape.txt").exists()
 
 
-@pytest.mark.parametrize("path", ["/events", "/events?seriesDisposition=1"])
+@pytest.mark.parametrize(
+    "path",
+    ["/events", "/events?seriesDisposition=1", "/events?seriesDisposition=1&archiveStatus=1"],
+)
 def test_events_negotiation_retains_native_authorization(api, monkeypatch, path):
     api.configure("https://example.com")
     monkeypatch.setattr(uploader, "credential", lambda origin: "test-token")
@@ -321,6 +436,7 @@ def test_real_webview_reflection_never_reads_native_window(tmp_path, monkeypatch
             "save_connection",
             "open_website",
             "request",
+            "upload_archive",
             "select_demos",
             "hash_demo",
             "start_export",

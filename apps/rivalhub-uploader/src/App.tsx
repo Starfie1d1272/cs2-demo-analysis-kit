@@ -22,6 +22,7 @@ import {
   delay,
   exportPolling,
   exportZip,
+  uploadArchive,
   initializeNativeApiOnce,
   logDiagnostic,
   recordDiagnostic,
@@ -190,12 +191,13 @@ export default function App() {
         patch(file.id, {
           error: undefined,
           warning: undefined,
+          archiveFailed: undefined,
           phase: 'waiting',
           message: '等待处理',
         });
         try {
           await uploadDemo({
-            receipt: file.receipt,
+            receipt: file.phase === 'unconfirmed' ? file.receipt : undefined,
             hash: () => {
               stage = 'hash';
               return native().hash_demo(file.id);
@@ -207,6 +209,10 @@ export default function App() {
             submit: (evidence, key) => {
               stage = 'submit';
               return client.submit(evidence as Parameters<typeof client.submit>[0], key);
+            },
+            uploadArchive: (args) => {
+              stage = 'archive.upload';
+              return uploadArchive(file.id, args);
             },
             exportZip: () => {
               stage = 'export';
@@ -444,7 +450,8 @@ export default function App() {
           <div>
             <h2>选择 Demo 文件</h2>
             <p>
-              选择已录制完成的 <code>.dem</code> 文件。可一次选择多场，程序会逐场解析和上传。
+              选择已录制完成的 <code>.dem</code> 或已导出的 Research <code>.zip</code>
+              。可一次选择多场，程序会逐场处理和上传。
             </p>
           </div>
           <button
@@ -486,7 +493,7 @@ export default function App() {
               <FileUp size={32} />
               <h3>{connected ? '暂无上传任务' : '请先连接 RivalHub'}</h3>
               <p>
-                请先连接 RivalHub，再选择一份或多份 .dem
+                请先连接 RivalHub，再选择一份或多份 .dem 或 Research .zip
                 文件。存在多个候选比赛时，请从列表中选择对应场次。
               </p>
             </div>
@@ -515,7 +522,7 @@ export default function App() {
                       </span>
                     </td>
                     <td>
-                      <p className="result" role="status">
+                      <p className={task.archiveFailed ? 'action' : 'result'} role="status">
                         {task.message}
                       </p>
                       {task.warning && (
@@ -526,7 +533,7 @@ export default function App() {
                       {task.error && <p className="action">{task.error.action}</p>}
                       {task.phase === 'needs_attention' && (
                         <p className="action">
-                          数据已送达。请在网站对应赛事核对选手名单、地图与比分，按提示处理；不必反复上传。
+                          请在 RivalHub 对应赛事核对选手名单、地图与比分，并按网站提示处理。
                         </p>
                       )}
                       {task.target && (
@@ -554,7 +561,18 @@ export default function App() {
                             disabled={busy || !connected}
                             onClick={() => void run([task])}
                           >
-                            {task.receipt ? '仅刷新状态' : '重试此项'}
+                            {task.phase === 'unconfirmed' ? '仅刷新状态' : '重试此项'}
+                          </button>
+                        </div>
+                      )}
+                      {task.archiveFailed && (
+                        <div className="row-actions">
+                          <button
+                            className="text-button"
+                            disabled={busy || !connected}
+                            onClick={() => void run([task])}
+                          >
+                            补传数据包
                           </button>
                         </div>
                       )}
