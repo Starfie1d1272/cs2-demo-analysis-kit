@@ -306,18 +306,18 @@ export function victimFrameInDuelWindow(
   const y = decodeDelta(track.y);
   const z = decodeDelta(track.z);
   const yaw = decodeDelta(track.yaw);
+  const coordScale = pkg.duels?.meta.coordScale ?? 1;
   const prevIndex = Math.max(0, index - 1);
   const dt = Math.max(1, index - prevIndex);
-  const distance = Math.hypot(
-    (x[index] ?? 0) - (x[prevIndex] ?? 0),
-    (y[index] ?? 0) - (y[prevIndex] ?? 0),
-  );
+  const distance =
+    Math.hypot((x[index] ?? 0) - (x[prevIndex] ?? 0), (y[index] ?? 0) - (y[prevIndex] ?? 0)) *
+    coordScale;
   const tickrate = pkg.duels?.meta.sampleRate ?? tickrateOf(pkg);
   return {
     position: {
-      x: (x[index] ?? kill.victimPosition.x) * (pkg.duels?.meta.coordScale ?? 1),
-      y: (y[index] ?? kill.victimPosition.y) * (pkg.duels?.meta.coordScale ?? 1),
-      z: (z[index] ?? kill.victimPosition.z) * (pkg.duels?.meta.coordScale ?? 1),
+      x: x[index] === undefined ? kill.victimPosition.x : x[index] * coordScale,
+      y: y[index] === undefined ? kill.victimPosition.y : y[index] * coordScale,
+      z: z[index] === undefined ? kill.victimPosition.z : z[index] * coordScale,
     },
     yaw: (yaw[index] ?? 0) / (pkg.duels?.meta.angleScale ?? 10),
     moving: (distance / dt) * tickrate > RUNNING_SPEED_THRESHOLD,
@@ -338,9 +338,18 @@ export function victimReplayFrame(
   const yawAbs = decodeDelta(replay.track.yaw);
   const prevIndex = Math.max(0, replay.frameIndex - 1);
   const position = {
-    x: (xAbs[replay.frameIndex] ?? kill.victimPosition.x) * coordScale,
-    y: (yAbs[replay.frameIndex] ?? kill.victimPosition.y) * coordScale,
-    z: (zAbs[replay.frameIndex] ?? kill.victimPosition.z) * coordScale,
+    x:
+      xAbs[replay.frameIndex] === undefined
+        ? kill.victimPosition.x
+        : xAbs[replay.frameIndex] * coordScale,
+    y:
+      yAbs[replay.frameIndex] === undefined
+        ? kill.victimPosition.y
+        : yAbs[replay.frameIndex] * coordScale,
+    z:
+      zAbs[replay.frameIndex] === undefined
+        ? kill.victimPosition.z
+        : zAbs[replay.frameIndex] * coordScale,
   };
   const distance =
     Math.hypot(

@@ -17,8 +17,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const CS2DF_VERSION = 'v5.0.0';
-const EXACT_VERSION = '5.0.0';
+const CS2DF_VERSION = 'v5.0.1';
+const EXACT_VERSION = '5.0.1';
 const RELEASE_BASE = `https://github.com/Starfie1d1272/cs2-demo-format/releases/download/${CS2DF_VERSION}`;
 const OUT_DIR = join(REPO, 'python', 'packaging', 'bin');
 const LICENSE_FILES = ['LICENSE', 'THIRD-PARTY-LICENSES.txt'];

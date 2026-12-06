@@ -10,7 +10,7 @@ import { MAP_INTELLIGENCE_FACT_VERSION, TACTICAL_FACT_VERSION } from '@cs2dak/ta
  *   （不需要 .dem / cs2df，见 library.ts 的 rebuildFactsFromZip）。任一 facts 口径变更
  *   （新增"最佳闪光"等）都体现为对应 producer version 或 storage version 变化。
  * - `formatVersion` 不在 `supportedFormatVersions` → ZIP 合同不受支持，必须从 .dem 重新 export；
- *   新导入统一以 `preferredFormatVersion` 标记。
+ *   `preferredFormatVersion` 表示导出器首选格式，来源版本取自 ZIP。
  *
  * `appVersion` 经 vite define `__APP_VERSION__` 注入；node 测试环境无此 define，用 typeof
  * 守卫安全降级（不 import ./update，避免顶层 ReferenceError 拖累引用本模块的测试）。
@@ -42,7 +42,7 @@ export const FACTS_REVISION = [
 export const ANALYSIS_MANIFEST = {
   /** 可读取的 v3 ZIP 合同版本；不在其中 → 需要从 .dem 重新 export（cs2df）。 */
   supportedFormatVersions: ['cs2-demo-format/3.0', 'cs2-demo-format/3.1'] as const,
-  /** 新导入与重建 facts 时写入的合同版本。 */
+  /** 导出器首选生成的 ZIP 合同版本。 */
   preferredFormatVersion: 'cs2-demo-format/3.1' as const,
   /** facts 存储与 producer revision；不一致 → 从已存 ZIP 重榨 facts 即可。 */
   factsRevision: FACTS_REVISION,
@@ -61,9 +61,9 @@ export interface BuiltWith {
 }
 
 /** 用当前 manifest 标记构建版本（导入 / 重建 facts 时写入 entry）。 */
-export function currentBuiltWith(): BuiltWith {
+export function currentBuiltWith(sourceFormatVersion: string): BuiltWith {
   return {
-    formatVersion: ANALYSIS_MANIFEST.preferredFormatVersion,
+    formatVersion: sourceFormatVersion,
     factsRevision: ANALYSIS_MANIFEST.factsRevision,
   };
 }

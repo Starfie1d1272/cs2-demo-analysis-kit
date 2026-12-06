@@ -26,7 +26,7 @@ import {
 import { buildPlayerRoundPerformanceFacts, type PlayerRoundPerformanceFacts } from '@cs2dak/core';
 import type { OpeningPattern, OpeningPressureEvent, TacticalFrameSample } from './types.js';
 
-export const TACTICAL_FACT_VERSION = 9;
+export const TACTICAL_FACT_VERSION = 10;
 export type ExecuteBucket = 'rush' | 'fast' | 'mid' | 'late';
 
 export interface SiteEntryOccurrence {

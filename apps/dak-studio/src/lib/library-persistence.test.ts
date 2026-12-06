@@ -52,7 +52,7 @@ const harness = vi.hoisted(() => {
 vi.mock("./storage", () => ({ getStorage: () => harness.adapter }));
 vi.mock("@cs2dak/demo-io", () => ({
   loadDemoManifestFromZip: async (buffer: ArrayBuffer) => ({ demo: { hash: String(new Uint8Array(buffer)[0]).repeat(64) } }),
-  loadDemoPackageFromZip: async (buffer: ArrayBuffer) => ({ marker: new Uint8Array(buffer)[0], match: { mapName: "de_nuke" } }),
+  loadDemoPackageFromZip: async (buffer: ArrayBuffer) => ({ manifest: { schemaVersion: "cs2-demo-format/3.0" }, marker: new Uint8Array(buffer)[0], match: { mapName: "de_nuke" } }),
 }));
 vi.mock("@cs2dak/tactics", () => ({ buildMatchRadarField: vi.fn(), TACTICAL_FACT_VERSION: "test", MAP_INTELLIGENCE_FACT_VERSION: "test" }));
 vi.mock("@cs2dak/core", () => ({ CORE_ANALYSIS_VERSION: "test" }));

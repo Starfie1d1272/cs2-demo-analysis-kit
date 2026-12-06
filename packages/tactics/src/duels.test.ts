@@ -1,73 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import type { DemoPackage, DuelWindow, PackageKill } from '@cs2dak/contract';
+import type { DemoPackage, PackageKill } from '@cs2dak/contract';
 import { victimFrameInDuelWindow, victimReplayFrame } from './duels.js';
 
-function duelWindow(): DuelWindow {
-  return {
+const kill = {
+  roundNumber: 1,
+  tick: 17,
+  victimIndex: 1,
+  victimPosition: { x: 301, y: 302, z: 303 },
+} as PackageKill;
+
+function packageWithTracks(x: number[], y: number[], z: number[]): DemoPackage {
+  const meta = { coordScale: 2, angleScale: 10, sampleRate: 8 };
+  const track = { playerIndex: 1, x, y, z, yaw: [100, 5, -5] };
+  const window = {
     roundNumber: 1,
     startTick: 1,
-    tickStep: 1,
-    frameCount: 1,
-    anchors: [{ kind: 'kill', tick: 1, attackerIndex: 0, victimIndex: 1 }],
-    players: [
-      {
-        playerIndex: 1,
-        x: [100],
-        y: [100],
-        z: [100],
-        yaw: [100],
-        pitch: [100],
-        hp: [100],
-        flash: [0],
-      },
-    ],
-  } as unknown as DuelWindow;
+    tickStep: 8,
+    frameCount: 3,
+    players: [track],
+  };
+  return {
+    duels: { meta, windows: [{ ...window, anchors: [{ tick: kill.tick }] }] },
+    replay: { meta, rounds: [window] },
+  } as unknown as DemoPackage;
 }
 
-describe('duels victim frame coordinate decoding', () => {
-  it('multiplies duel-window stored coordinates by coordScale', () => {
-    const pkg = {
-      duels: {
-        meta: { coordScale: 2, angleScale: 10, sampleRate: 8 },
-        windows: [duelWindow()],
-      },
-    } as unknown as DemoPackage;
-    const kill = { roundNumber: 1, tick: 1, victimIndex: 1 } as unknown as PackageKill;
-
-    const frame = victimFrameInDuelWindow(pkg, kill)!;
-    expect(frame.position).toEqual({ x: 200, y: 200, z: 200 });
-    expect(frame.yaw).toBe(10);
+describe('victim frame coordinates and movement', () => {
+  it.each([
+    { delta: 6, moving: false },
+    { delta: 8, moving: true },
+  ])('agrees on movement for a stored delta of $delta at 8 Hz', ({ delta, moving }) => {
+    const pkg = packageWithTracks([100, -delta, delta], [100, 0, 0], [100, 0, 0]);
+    const expected = { position: { x: 200, y: 200, z: 200 }, yaw: 10, moving };
+    expect(victimFrameInDuelWindow(pkg, kill)).toEqual(expected);
+    expect(victimReplayFrame(pkg, kill)).toEqual(expected);
   });
 
-  it('multiplies replay fallback coordinates by coordScale', () => {
-    const pkg = {
-      duels: { meta: { coordScale: 2, angleScale: 10, sampleRate: 8 }, windows: [] },
-      replay: {
-        meta: { coordScale: 2, angleScale: 10, sampleRate: 8 },
-        rounds: [
-          {
-            roundNumber: 1,
-            startTick: 1,
-            tickStep: 1,
-            frameCount: 1,
-            players: [
-              {
-                playerIndex: 1,
-                x: [100],
-                y: [100],
-                z: [100],
-                yaw: [100],
-                pitch: [100],
-              },
-            ],
-          },
-        ],
-      },
-    } as unknown as DemoPackage;
-    const kill = { roundNumber: 1, tick: 1, victimIndex: 1 } as unknown as PackageKill;
-
-    const frame = victimReplayFrame(pkg, kill)!;
-    expect(frame.position).toEqual({ x: 200, y: 200, z: 200 });
-    expect(frame.yaw).toBe(10);
+  it('uses the kill world position for missing coordinates in either stream', () => {
+    const pkg = packageWithTracks([], [], []);
+    expect(victimFrameInDuelWindow(pkg, kill)?.position).toEqual(kill.victimPosition);
+    expect(victimReplayFrame(pkg, kill)?.position).toEqual(kill.victimPosition);
   });
 });

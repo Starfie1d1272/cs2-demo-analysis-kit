@@ -7,7 +7,7 @@
 ## English
 
 `cs2dak` no longer contains a `.dem` parser or exporter. Raw demo export is owned by
-the native Rust [`cs2df` v5.0.0](https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.0)
+the native Rust [`cs2df` v5.0.1](https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.1)
 binary (`cs2-demo-format/3.0` & `3.1`).
 
 This package is now a thin desktop shell:
@@ -16,7 +16,7 @@ This package is now a thin desktop shell:
 - `cs2dak version`: print the package version (also available without a subcommand)
 
 ```text
-.dem -> cs2df (v5.0.0) -> cs2-demo-format/3.0 & 3.1 ZIP -> @cs2dak/* TypeScript analysis
+.dem -> cs2df (v5.0.1) -> cs2-demo-format/3.0 & 3.1 ZIP -> @cs2dak/* TypeScript analysis
 ```
 
 ### Development
@@ -40,7 +40,7 @@ uv sync --locked --extra gui
 
 ### Exporting demos
 
-Use the native `cs2df` v5.0.0 CLI directly:
+Use the native `cs2df` v5.0.1 CLI directly:
 
 ```bash
 cs2df export demos/example.dem -o exports/example.zip
@@ -66,7 +66,7 @@ The PyInstaller spec bundles the Python shell plus DAK Studio frontend assets.
 ## 中文
 
 `cs2dak` 不再包含 `.dem` parser 或 exporter。原始 demo 导出由原生 Rust 二进制
-[`cs2df` v5.0.0](https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.0)
+[`cs2df` v5.0.1](https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.1)
 负责（产出 `cs2-demo-format/3.1`，DAK 同时兼容读取 `3.0` 与 `3.1`）。
 
 本包现在只是桌面壳层：
@@ -75,7 +75,7 @@ The PyInstaller spec bundles the Python shell plus DAK Studio frontend assets.
 - `cs2dak version`：打印包版本（也可不带子命令调用）
 
 ```text
-.dem -> cs2df (v5.0.0) -> cs2-demo-format/3.0 & 3.1 ZIP -> @cs2dak/* TypeScript 分析
+.dem -> cs2df (v5.0.1) -> cs2-demo-format/3.0 & 3.1 ZIP -> @cs2dak/* TypeScript 分析
 ```
 
 ### 开发
@@ -98,7 +98,7 @@ uv sync --locked --extra gui
 
 ### 导出 demo
 
-直接使用原生 `cs2df` v5.0.0 CLI：
+直接使用原生 `cs2df` v5.0.1 CLI：
 
 ```bash
 cs2df export demos/example.dem -o exports/example.zip
