@@ -191,12 +191,13 @@ export default function App() {
         patch(file.id, {
           error: undefined,
           warning: undefined,
+          archiveFailed: undefined,
           phase: 'waiting',
           message: '等待处理',
         });
         try {
           await uploadDemo({
-            receipt: file.receipt,
+            receipt: file.phase === 'unconfirmed' ? file.receipt : undefined,
             hash: () => {
               stage = 'hash';
               return native().hash_demo(file.id);
@@ -521,7 +522,7 @@ export default function App() {
                       </span>
                     </td>
                     <td>
-                      <p className="result" role="status">
+                      <p className={task.archiveFailed ? 'action' : 'result'} role="status">
                         {task.message}
                       </p>
                       {task.warning && (
@@ -532,7 +533,7 @@ export default function App() {
                       {task.error && <p className="action">{task.error.action}</p>}
                       {task.phase === 'needs_attention' && (
                         <p className="action">
-                          数据已送达。请在网站对应赛事核对选手名单、地图与比分，按提示处理；不必反复上传。
+                          请在 RivalHub 对应赛事核对选手名单、地图与比分，并按网站提示处理。
                         </p>
                       )}
                       {task.target && (
@@ -560,7 +561,18 @@ export default function App() {
                             disabled={busy || !connected}
                             onClick={() => void run([task])}
                           >
-                            {task.receipt ? '仅刷新状态' : '重试此项'}
+                            {task.phase === 'unconfirmed' ? '仅刷新状态' : '重试此项'}
+                          </button>
+                        </div>
+                      )}
+                      {task.archiveFailed && (
+                        <div className="row-actions">
+                          <button
+                            className="text-button"
+                            disabled={busy || !connected}
+                            onClick={() => void run([task])}
+                          >
+                            补传数据包
                           </button>
                         </div>
                       )}

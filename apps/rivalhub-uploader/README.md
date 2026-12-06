@@ -1,6 +1,6 @@
 # RivalHub Demo Uploader
 
-A pywebview desktop client that exports local `.dem` recordings as 3.1 Research ZIPs or accepts existing 3.0 and 3.1 ZIPs from cs2df. It submits `rivalhub-demo-evidence/1` and sends the original ZIP bytes to the connected RivalHub site, with a 10 MiB archive limit. For a synced match with the same demo SHA-256 and a missing archive, the uploader sends just the ZIP. Older servers can still receive Evidence. The package shares the evidence, matching, and HTTP client code with DAK Studio.
+A pywebview desktop client that exports local `.dem` recordings as 3.1 Research ZIPs or accepts existing 3.0 and 3.1 ZIPs from cs2df. After RivalHub confirms `rivalhub-demo-evidence/1`, the uploader sends the original ZIP bytes, with a 10 MiB archive limit. If archive storage fails, the confirmed result and any review issues stay visible. Retrying with the same demo SHA-256 sends just the ZIP when RivalHub reports a missing archive. An archive 404 from a server that omits archive status leaves the Evidence result intact. The package shares the evidence, matching, and HTTP client code with DAK Studio.
 
 ## Development
 
