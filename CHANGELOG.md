@@ -4,6 +4,22 @@ DAK Studio、RivalHub Demo Uploader 及 `@cs2dak/*` 分析管道面向用户的�
 
 > 0.1.3 起面向 Studio 用户维护。`@cs2dak/*` npm 包版本由 changesets 独立管理（见各包的 CHANGELOG.md）；本文件聚焦 DAK Studio 桌面应用变更。
 
+## [0.8.14] — 2026-12-06
+
+### 新增
+
+- **RivalHub 完整比赛数据包**：上传器可将 Demo 导出为 3.1 Research ZIP，也可选择已有的 3.0／3.1 ZIP。Evidence 确认后保存 ZIP；归档失败时保留同步结果并支持再次补传。
+
+### 变更
+
+- **地图资源与校准**：Studio 按需加载雷达图，并统一地图坐标校准，降低应用内置地图素材体积。
+- **CS2 Demo 坐标精度**：修正 3.1 Demo 的残局坐标与速度换算，并在从 ZIP 重建分析事实时保留格式来源和事实版本。
+- **工具链与依赖维护**：升级 Node.js、pnpm、Python 与工作区依赖，调整桌面构建及 CI 工作流。
+
+### 修复
+
+- **HLTV 页面抓取**：修复无交互终端下的 Cloudflare 挑战退出，并支持通过 Chrome 的 DevToolsActivePort 建立连接。
+
 ## [0.8.13] — 2026-11-28
 
 ### 变更
