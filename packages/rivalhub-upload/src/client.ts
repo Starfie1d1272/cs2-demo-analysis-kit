@@ -182,7 +182,7 @@ export function createRivalHubClient(request: RivalHubTransport) {
       // Old servers ignore the query and remain readable; new servers keep the
       // legacy strict response shape for clients that do not explicitly opt in.
       return rivalHubEventsResponseSchema.parse(
-        await request('/events?seriesDisposition=1', 'GET'),
+        await request('/events?seriesDisposition=1&archiveStatus=1', 'GET'),
       );
     },
     async submit(evidence: RivalHubEvidenceSubmission, idempotencyKey: string) {

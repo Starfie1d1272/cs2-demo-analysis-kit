@@ -28,11 +28,13 @@ export function explainError(error: unknown, context?: DiagnosticContext) {
     action = '点击“更换连接”重新授权；403 请确认网站账号具有该赛事的上传权限。';
   else if (code.startsWith('TARGET'))
     action = '打开 RivalHub，在对应赛事核对比赛、地图、比分和选手名单，然后回到这里重试。';
+  else if (code === 'ARCHIVE_TOO_LARGE')
+    action = '完整 ZIP 超过归档接口的 10 MiB 上限，请保留原始文件并联系管理员。';
   else if (status === 413) action = '网站拒绝了过大的数据，请将诊断编号发给管理员检查上传限制。';
   else if (status === 429 || (status && status >= 500) || code === 'NETWORK')
     action = '检查网络和网站是否可访问，稍后重试。重复提交不会重复入库。';
   else if (code === 'PARSE_FAILED' || code === 'DEMO_CHANGED')
-    action = '确认 Demo 已录制或下载完成，文件未损坏；重新下载完整 .dem 后再选一次。';
+    action = '确认 Demo 已录制完成或 Research ZIP 已完整导出，再重新选择文件。';
   else if (message.includes('Core QA'))
     action =
       '这份 Demo 未通过数据校验。请保留原始 .dem，将错误详情和日志交给管理员，不要修改比分绕过校验。';

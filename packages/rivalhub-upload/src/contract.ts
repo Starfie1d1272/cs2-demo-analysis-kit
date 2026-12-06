@@ -100,6 +100,7 @@ const remoteMapSchema = z
     demoStatus: rivalHubDemoSyncStatusSchema,
     demoIssues: z.array(integrationIssueSchema),
     importId: uuidSchema.nullable(),
+    hasArchive: z.boolean().optional(),
     demoSha256: z
       .string()
       .regex(/^[a-f0-9]{64}$/)

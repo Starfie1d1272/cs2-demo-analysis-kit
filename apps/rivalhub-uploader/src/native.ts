@@ -4,8 +4,16 @@ import {
   createRivalHubClient,
   httpErrorFromResponse,
   normalizeDiagnostic,
+  RivalHubHttpError,
   type SafeDiagnostic,
+  type UploadDependencies,
 } from '@cs2dak/rivalhub-upload';
+interface NativeResponse {
+  status: number;
+  body: unknown;
+  requestId?: string;
+  diagnostic?: SafeDiagnostic;
+}
 export interface DemoFile {
   id: string;
   name: string;
@@ -20,12 +28,14 @@ export interface NativeApi {
   configure(baseUrl: string, cancelPairingId?: string): Promise<boolean>;
   save_connection(pairingId: string, token: string, baseUrl?: string): Promise<boolean>;
   open_website(url?: string): Promise<boolean>;
-  request(
-    path: string,
-    method: string,
-    body?: unknown,
-    key?: string,
-  ): Promise<{ status: number; body: unknown; requestId?: string; diagnostic?: SafeDiagnostic }>;
+  request(path: string, method: string, body?: unknown, key?: string): Promise<NativeResponse>;
+  upload_archive(
+    id: string,
+    importId: string,
+    demoSha256: string,
+    schemaVersion: string,
+    exporterVersion: string,
+  ): Promise<NativeResponse>;
   select_demos(): Promise<DemoFile[]>;
   hash_demo(id: string): Promise<string>;
   start_export(id: string): Promise<boolean>;
@@ -54,6 +64,7 @@ const nativeMethods: (keyof NativeApi)[] = [
   'save_connection',
   'open_website',
   'request',
+  'upload_archive',
   'select_demos',
   'hash_demo',
   'start_export',
@@ -112,19 +123,47 @@ export async function recordDiagnostic(
     );
   }
 }
+function responseBody(result: NativeResponse): unknown {
+  const error = result.body as { error?: { code?: string } } | null;
+  if (result.status < 200 || result.status >= 300 || error?.error?.code === 'INVALID_RESPONSE') {
+    const failure = httpErrorFromResponse(result.status, result.body, result.requestId);
+    const cause = normalizeDiagnostic(result.diagnostic).cause;
+    if (cause) failure.cause = cause;
+    throw failure;
+  }
+  return result.body;
+}
 export const client = createRivalHubClient(
-  async <T>(path: string, method: 'GET' | 'POST', body?: unknown, key?: string): Promise<T> => {
-    const result = await native().request(path, method, body ?? null, key);
-    const error = result.body as { error?: { code?: string } } | null;
-    if (result.status < 200 || result.status >= 300 || error?.error?.code === 'INVALID_RESPONSE') {
-      const failure = httpErrorFromResponse(result.status, result.body, result.requestId);
-      const cause = normalizeDiagnostic(result.diagnostic).cause;
-      if (cause) failure.cause = cause;
-      throw failure;
-    }
-    return result.body as T;
-  },
+  async <T>(path: string, method: 'GET' | 'POST', body?: unknown, key?: string): Promise<T> =>
+    responseBody(await native().request(path, method, body ?? null, key)) as T,
 );
+export async function uploadArchive(
+  id: string,
+  {
+    importId,
+    demoSha256,
+    schemaVersion,
+    exporterVersion,
+  }: Parameters<NonNullable<UploadDependencies['uploadArchive']>>[0],
+) {
+  const result = await native().upload_archive(
+    id,
+    importId,
+    demoSha256,
+    schemaVersion,
+    exporterVersion,
+  );
+  const archive = responseBody(result) as { status?: unknown } | null;
+  const status = archive?.status;
+  if (status !== 'stored' && status !== 'already_stored')
+    throw new RivalHubHttpError(
+      result.status,
+      '网站返回了无效的归档状态',
+      'INVALID_RESPONSE',
+      result.requestId,
+    );
+  return { status } as const;
+}
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 export const exportPolling = new ExportPolling();
 export async function exportZip(

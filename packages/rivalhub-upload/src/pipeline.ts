@@ -1,5 +1,9 @@
 import { normalizeDiagnostic, type SafeDiagnostic } from './diagnostics';
-import { loadDemoPackageFromZip } from '@cs2dak/demo-io';
+import {
+  loadDemoManifestFromZip,
+  loadDemoPackageFromZip,
+  type DemoManifest,
+} from '@cs2dak/demo-io';
 import {
   buildRivalHubDemoEvidenceV1,
   resolveRivalHubParticipants,
@@ -45,6 +49,12 @@ export interface UploadDependencies {
   cleanup(): Promise<void>;
   events(): Promise<RivalHubEventsResponse>;
   submit(evidence: unknown, key: string): Promise<EvidenceSubmissionResponse>;
+  uploadArchive?(args: {
+    importId: string;
+    demoSha256: string;
+    schemaVersion: string;
+    exporterVersion: string;
+  }): Promise<{ status: 'stored' | 'already_stored' }>;
   choose(candidates: RivalHubMatchCandidate[]): Promise<RivalHubMatchCandidate | null>;
   update(update: UploadUpdate): void;
 }
@@ -131,6 +141,20 @@ export function uploadCandidates(response: RivalHubEventsResponse): RivalHubMatc
   );
 }
 
+function requireDemoHash(manifest: DemoManifest, hash: string): void {
+  if (manifest.demo?.hash !== hash)
+    throw new Error('DEMO_CHANGED：Demo 在解析期间发生变化，请重新选择文件');
+}
+
+function archiveRequest(manifest: DemoManifest, importId: string, demoSha256: string) {
+  return {
+    importId,
+    demoSha256,
+    schemaVersion: manifest.schemaVersion,
+    exporterVersion: `${manifest.exporter.name}/${manifest.exporter.version}`,
+  };
+}
+
 /** One Demo at a time. The shell owns file selection, byte transport and cleanup. */
 export async function uploadDemo(deps: UploadDependencies): Promise<void> {
   try {
@@ -148,11 +172,20 @@ export async function uploadDemo(deps: UploadDependencies): Promise<void> {
     }
     const candidates = uploadCandidates(await deps.events());
     const sameHash = candidates.filter((c) => c.map.demoSha256 === hash);
-    if (sameHash.length === 1 && sameHash[0]!.map.demoStatus === 'synced') {
+    const synced = sameHash.length === 1 ? sameHash[0] : undefined;
+    if (synced?.map.demoStatus === 'synced') {
+      if (synced.map.hasArchive === false && synced.map.importId && deps.uploadArchive) {
+        const manifest = await loadDemoManifestFromZip(await deps.exportZip());
+        requireDemoHash(manifest, hash);
+        deps.update({ phase: 'uploading', message: '正在补充保存完整比赛数据包', target: synced });
+        await deps.uploadArchive(archiveRequest(manifest, synced.map.importId, hash));
+        deps.update({ phase: 'done', message: '已补充保存完整比赛数据包', target: synced });
+        return;
+      }
       deps.update({
         phase: 'done',
         message: '这份 Demo 已上传，无需重复解析',
-        target: sameHash[0],
+        target: synced,
       });
       return;
     }
@@ -161,8 +194,7 @@ export async function uploadDemo(deps: UploadDependencies): Promise<void> {
       profile: 'evidence',
       onDiagnostic: (diagnostic) => observe(deps, diagnostic),
     });
-    if (pkg.manifest.demo?.hash !== hash)
-      throw new Error('DEMO_CHANGED：Demo 在解析期间发生变化，请等待录制结束后重新选择');
+    requireDemoHash(pkg.manifest, hash);
     const label = `${pkg.match.teamA.name ?? '队伍 A'} vs ${pkg.match.teamB.name ?? '队伍 B'} · ${pkg.match.mapName}`;
     deps.update({ phase: 'matching', message: '正在查找对应的赛事比赛', match: label });
     const match = matchRivalHubMap(pkg, candidates, { demoSha256: hash });
@@ -229,6 +261,20 @@ export async function uploadDemo(deps: UploadDependencies): Promise<void> {
     );
     if (response.matchMapId !== selected.map.id || response.demoSha256 !== hash)
       throw new Error('RESPONSE_MISMATCH：网站返回的比赛或 Demo 标识不一致，请联系管理员');
+    if (response.importId && deps.uploadArchive) {
+      deps.update({
+        phase: 'uploading',
+        message: '正在保存完整比赛数据包',
+        match: label,
+        target: selected,
+      });
+      try {
+        await deps.uploadArchive(archiveRequest(pkg.manifest, response.importId, hash));
+      } catch (error) {
+        if (normalizeDiagnostic(error).status !== 404) throw error;
+        observe(deps, error, 'archive.upload');
+      }
+    }
     await confirmSubmission(deps, { target: selected, response, match: label }, hash);
   } finally {
     try {

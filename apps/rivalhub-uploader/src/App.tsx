@@ -22,6 +22,7 @@ import {
   delay,
   exportPolling,
   exportZip,
+  uploadArchive,
   initializeNativeApiOnce,
   logDiagnostic,
   recordDiagnostic,
@@ -207,6 +208,10 @@ export default function App() {
             submit: (evidence, key) => {
               stage = 'submit';
               return client.submit(evidence as Parameters<typeof client.submit>[0], key);
+            },
+            uploadArchive: (args) => {
+              stage = 'archive.upload';
+              return uploadArchive(file.id, args);
             },
             exportZip: () => {
               stage = 'export';
@@ -444,7 +449,8 @@ export default function App() {
           <div>
             <h2>选择 Demo 文件</h2>
             <p>
-              选择已录制完成的 <code>.dem</code> 文件。可一次选择多场，程序会逐场解析和上传。
+              选择已录制完成的 <code>.dem</code> 或已导出的 Research <code>.zip</code>
+              。可一次选择多场，程序会逐场处理和上传。
             </p>
           </div>
           <button
@@ -486,7 +492,7 @@ export default function App() {
               <FileUp size={32} />
               <h3>{connected ? '暂无上传任务' : '请先连接 RivalHub'}</h3>
               <p>
-                请先连接 RivalHub，再选择一份或多份 .dem
+                请先连接 RivalHub，再选择一份或多份 .dem 或 Research .zip
                 文件。存在多个候选比赛时，请从列表中选择对应场次。
               </p>
             </div>
