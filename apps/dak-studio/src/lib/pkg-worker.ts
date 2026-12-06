@@ -109,7 +109,14 @@ self.onmessage = async (event: MessageEvent<InMsg>) => {
       calloutGrid,
     });
     const meta = metaFromPackage(pkg);
-    self.postMessage({ id: msg.id, diagnostics, ok: true, meta, data });
+    self.postMessage({
+      id: msg.id,
+      diagnostics,
+      ok: true,
+      meta,
+      data,
+      sourceFormatVersion: pkg.manifest.schemaVersion,
+    });
   } catch (err) {
     const diagnostic = normalizeDiagnostic(err, { stage: `worker.${msg.op}` });
     self.postMessage({ id: msg.id, diagnostics, ok: false, error: diagnostic.message, diagnostic });

@@ -110,7 +110,7 @@ pnpm analyze:sample    # CLI analysis of the sample ZIP → fixtures/output/samp
 bash scripts/package.sh  # package the desktop app (DMG / exe)
 ```
 
-Demo export uses the native `cs2df` `v5.0.0` CLI binary ([GitHub Releases](https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.0)):
+Demo export uses the native `cs2df` `v5.0.1` CLI binary ([GitHub Releases](https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.1)):
 
 ```bash
 cs2df export <demo.dem> -o <out.zip>       # single .dem → cs2-demo-format/3.1 ZIP

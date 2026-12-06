@@ -290,7 +290,7 @@ function duelWindowForKill(pkg: DemoPackage, kill: PackageKill): DuelWindow | nu
   );
 }
 
-function victimFrameInDuelWindow(
+export function victimFrameInDuelWindow(
   pkg: DemoPackage,
   kill: PackageKill,
 ): { position: Vec3; yaw: number; moving: boolean } | null {
@@ -306,40 +306,30 @@ function victimFrameInDuelWindow(
   const y = decodeDelta(track.y);
   const z = decodeDelta(track.z);
   const yaw = decodeDelta(track.yaw);
+  const coordScale = pkg.duels?.meta.coordScale ?? 1;
   const prevIndex = Math.max(0, index - 1);
   const dt = Math.max(1, index - prevIndex);
-  const distance = Math.hypot(
-    (x[index] ?? 0) - (x[prevIndex] ?? 0),
-    (y[index] ?? 0) - (y[prevIndex] ?? 0),
-  );
+  const distance =
+    Math.hypot((x[index] ?? 0) - (x[prevIndex] ?? 0), (y[index] ?? 0) - (y[prevIndex] ?? 0)) *
+    coordScale;
   const tickrate = pkg.duels?.meta.sampleRate ?? tickrateOf(pkg);
   return {
     position: {
-      x: (x[index] ?? kill.victimPosition.x) / (pkg.duels?.meta.coordScale ?? 1),
-      y: (y[index] ?? kill.victimPosition.y) / (pkg.duels?.meta.coordScale ?? 1),
-      z: (z[index] ?? kill.victimPosition.z) / (pkg.duels?.meta.coordScale ?? 1),
+      x: x[index] === undefined ? kill.victimPosition.x : x[index] * coordScale,
+      y: y[index] === undefined ? kill.victimPosition.y : y[index] * coordScale,
+      z: z[index] === undefined ? kill.victimPosition.z : z[index] * coordScale,
     },
     yaw: (yaw[index] ?? 0) / (pkg.duels?.meta.angleScale ?? 10),
     moving: (distance / dt) * tickrate > RUNNING_SPEED_THRESHOLD,
   };
 }
 
-function victimFacingState(
+export function victimReplayFrame(
   pkg: DemoPackage,
   kill: PackageKill,
-): { faced: boolean | null; moving: boolean } {
-  if (!kill.killerPosition) return { faced: null, moving: false };
-  const fromDuel = victimFrameInDuelWindow(pkg, kill);
-  if (fromDuel) {
-    return {
-      faced:
-        angleDiff(fromDuel.yaw, yawTo(kill.killerPosition, fromDuel.position)) <=
-        SUPPRESSED_ANGLE_DEGREES,
-      moving: fromDuel.moving,
-    };
-  }
+): { position: Vec3; yaw: number; moving: boolean } | null {
   const replay = replayTrackAtKill(pkg, kill);
-  if (!replay) return { faced: null, moving: false };
+  if (!replay) return null;
   const angleScale = pkg.replay?.meta.angleScale ?? 10;
   const coordScale = pkg.replay?.meta.coordScale ?? 1;
   const xAbs = decodeDelta(replay.track.x);
@@ -348,20 +338,42 @@ function victimFacingState(
   const yawAbs = decodeDelta(replay.track.yaw);
   const prevIndex = Math.max(0, replay.frameIndex - 1);
   const position = {
-    x: (xAbs[replay.frameIndex] ?? kill.victimPosition.x) / coordScale,
-    y: (yAbs[replay.frameIndex] ?? kill.victimPosition.y) / coordScale,
-    z: (zAbs[replay.frameIndex] ?? kill.victimPosition.z) / coordScale,
+    x:
+      xAbs[replay.frameIndex] === undefined
+        ? kill.victimPosition.x
+        : xAbs[replay.frameIndex] * coordScale,
+    y:
+      yAbs[replay.frameIndex] === undefined
+        ? kill.victimPosition.y
+        : yAbs[replay.frameIndex] * coordScale,
+    z:
+      zAbs[replay.frameIndex] === undefined
+        ? kill.victimPosition.z
+        : zAbs[replay.frameIndex] * coordScale,
   };
   const distance =
     Math.hypot(
       (xAbs[replay.frameIndex] ?? 0) - (xAbs[prevIndex] ?? 0),
       (yAbs[replay.frameIndex] ?? 0) - (yAbs[prevIndex] ?? 0),
-    ) / coordScale;
-  const moving = distance * (pkg.replay?.meta.sampleRate ?? 8) > RUNNING_SPEED_THRESHOLD;
-  const yaw = (yawAbs[replay.frameIndex] ?? 0) / angleScale;
+    ) * coordScale;
   return {
-    faced: angleDiff(yaw, yawTo(kill.killerPosition, position)) <= SUPPRESSED_ANGLE_DEGREES,
-    moving,
+    position,
+    yaw: (yawAbs[replay.frameIndex] ?? 0) / angleScale,
+    moving: distance * (pkg.replay?.meta.sampleRate ?? 8) > RUNNING_SPEED_THRESHOLD,
+  };
+}
+
+function victimFacingState(
+  pkg: DemoPackage,
+  kill: PackageKill,
+): { faced: boolean | null; moving: boolean } {
+  if (!kill.killerPosition) return { faced: null, moving: false };
+  const frame = victimFrameInDuelWindow(pkg, kill) ?? victimReplayFrame(pkg, kill);
+  if (!frame) return { faced: null, moving: false };
+  return {
+    faced:
+      angleDiff(frame.yaw, yawTo(kill.killerPosition, frame.position)) <= SUPPRESSED_ANGLE_DEGREES,
+    moving: frame.moving,
   };
 }
 

@@ -91,7 +91,7 @@ pnpm analyze:sample    # CLI 分析示例 ZIP → fixtures/output/sample/
 bash scripts/package.sh  # 打包桌面应用（DMG / exe）
 ```
 
-Demo 导出直接使用原生 `cs2df` `v5.0.0` 二进制（[GitHub Releases](https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.0)）：
+Demo 导出直接使用原生 `cs2df` `v5.0.1` 二进制（[GitHub Releases](https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.1)）：
 
 ```bash
 cs2df export <demo.dem> -o <out.zip>       # 单场 .dem → cs2-demo-format/3.1 ZIP

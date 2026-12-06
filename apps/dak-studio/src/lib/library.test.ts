@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { getFactsStore } from "./facts-store";
-import { importDemoFile, isFactsStale, listDemoEntries, rebuildFactsFromZip, removeDemo, updateDemoSourcePath, updateDemoTags } from "./library";
+import { importDemoFile, isFactsStale, listDemoEntries, rebuildFactsFromZip, removeDemo, saveDemoEntry, updateDemoSourcePath, updateDemoTags } from "./library";
 import { matchIdForEntry } from "./demo-entry";
 import { ANALYSIS_MANIFEST } from "./analysis-manifest";
 
@@ -11,6 +11,8 @@ const samplePath = fileURLToPath(
   new URL("../../../../fixtures/input/sample-2026-05-17_de_ancient_Team_Spirit_13-10_Team_Falcons.zip", import.meta.url)
 );
 const sampleBytes = readFile(samplePath);
+const sourceFormatVersion = "cs2-demo-format/3.0";
+const previousFactsRevision = "storage:7|mapIntelligence:6|playerInsights:2|tactical:9|tournament:cs2-demo-analysis-kit/1.0.5";
 const sampleName = "sample-2026-05-17_de_ancient_Team_Spirit_13-10_Team_Falcons.zip";
 
 async function sampleFile(): Promise<File> {
@@ -27,7 +29,7 @@ describe("Demo import / rebuild lifecycle", () => {
     const factsStore = getFactsStore();
     try {
       expect(first.entry.builtWith?.factsRevision).toBe(ANALYSIS_MANIFEST.factsRevision);
-      expect(first.entry.builtWith?.formatVersion).toBe(ANALYSIS_MANIFEST.formatVersion);
+      expect(first.entry.builtWith?.formatVersion).toBe(sourceFormatVersion);
       expect(isFactsStale(first.entry)).toBe(false);
 
       await updateDemoTags(id, ["edited"]);
@@ -38,26 +40,43 @@ describe("Demo import / rebuild lifecycle", () => {
       expect(duplicate.entry.tags).toEqual(expect.arrayContaining(["edited", "incoming"]));
       expect(duplicate.entry.sourceDemPath).toBe("/demos/edited.dem");
 
-      await factsStore.deleteMatchFacts(matchId);
+      const previousEntry = {
+        ...duplicate.entry,
+        builtWith: {
+          formatVersion: ANALYSIS_MANIFEST.preferredFormatVersion,
+          factsRevision: previousFactsRevision,
+        },
+      };
+      await saveDemoEntry(previousEntry);
+      expect(isFactsStale(previousEntry)).toBe(true);
       const reimported = await importDemoFile(await sampleFile(), { tags: ["reimport"] });
       expect(reimported.duplicate).toBe(true);
       expect(reimported.entry.id).toBe(id);
       expect(reimported.entry.sourceDemPath).toBe("/demos/edited.dem");
       expect(reimported.entry.meta.matchDate).toBe("2026-09-01");
+      expect(reimported.entry.builtWith).toEqual({
+        formatVersion: sourceFormatVersion,
+        factsRevision: ANALYSIS_MANIFEST.factsRevision,
+      });
+      expect(isFactsStale(reimported.entry)).toBe(false);
       expect(await factsStore.getRrSignalRows({ matchIds: [matchId] })).not.toHaveLength(0);
       expect(await factsStore.getPlayerPositionRounds({ matchIds: [matchId] })).not.toHaveLength(0);
       expect(await factsStore.getTeamShapeRounds({ matchIds: [matchId] })).not.toHaveLength(0);
       expect(await factsStore.getCtRotationRounds({ matchIds: [matchId] })).not.toHaveLength(0);
       expect(await factsStore.getTacticalRounds({ matchIds: [matchId] })).not.toHaveLength(0);
 
+      await saveDemoEntry(previousEntry);
       await factsStore.deleteMatchFacts(matchId);
       const rebuilt = await rebuildFactsFromZip(id);
       expect(rebuilt?.id).toBe(id);
-      expect(rebuilt?.builtWith?.factsRevision).toBe(ANALYSIS_MANIFEST.factsRevision);
+      expect(rebuilt?.builtWith).toEqual({
+        formatVersion: sourceFormatVersion,
+        factsRevision: ANALYSIS_MANIFEST.factsRevision,
+      });
       expect(await factsStore.getRrSignalRows({ matchIds: [matchId] })).not.toHaveLength(0);
       expect(await factsStore.getCtRotationRounds({ matchIds: [matchId] })).not.toHaveLength(0);
-      expect((await listDemoEntries()).find(entry => entry.id === id)?.builtWith?.factsRevision)
-        .toBe(ANALYSIS_MANIFEST.factsRevision);
+      expect((await listDemoEntries()).find(entry => entry.id === id)?.builtWith)
+        .toEqual(rebuilt?.builtWith);
 
       await removeDemo(id);
       const afterDelete = await importDemoFile(await sampleFile());

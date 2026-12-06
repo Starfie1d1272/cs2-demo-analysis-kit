@@ -13,7 +13,7 @@ import type {
   EnemyFlashIncident,
 } from './insights.js';
 
-export const PLAYER_INSIGHT_FACT_VERSION = 2;
+export const PLAYER_INSIGHT_FACT_VERSION = 3;
 
 const LOW_BUY_TYPES = new Set(['eco', 'semi', 'force']);
 const DEATH_EARLY_SECONDS = 25;

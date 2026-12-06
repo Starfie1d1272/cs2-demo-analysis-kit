@@ -71,14 +71,14 @@ function resolveCs2dfBin() {
   }
   fail(
     [
-      '错误：未找到原生 cs2df v5.0.0 二进制（已检查 CS2DF_BIN 与 PATH）。',
+      '错误：未找到原生 cs2df v5.0.1 二进制（已检查 CS2DF_BIN 与 PATH）。',
       '请从 GitHub Releases 下载对应平台产物并加入 PATH 或设置 CS2DF_BIN：',
-      '  https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.0',
-      '  - macOS (Apple Silicon): cs2df-v5.0.0-aarch64-apple-darwin.tar.gz',
-      '  - Linux (x86_64):        cs2df-v5.0.0-x86_64-unknown-linux-gnu.tar.gz',
-      '  - Windows (x86_64):      cs2df-v5.0.0-x86_64-pc-windows-msvc.zip',
+      '  https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v5.0.1',
+      '  - macOS (Apple Silicon): cs2df-v5.0.1-aarch64-apple-darwin.tar.gz',
+      '  - Linux (x86_64):        cs2df-v5.0.1-x86_64-unknown-linux-gnu.tar.gz',
+      '  - Windows (x86_64):      cs2df-v5.0.1-x86_64-pc-windows-msvc.zip',
       '示例：',
-      "  gh release download v5.0.0 -R Starfie1d1272/cs2-demo-format -p 'cs2df-v5.0.0-*.tar.gz'",
+      "  gh release download v5.0.1 -R Starfie1d1272/cs2-demo-format -p 'cs2df-v5.0.1-*.tar.gz'",
       '  export CS2DF_BIN=/path/to/cs2df',
     ].join('\n'),
   );

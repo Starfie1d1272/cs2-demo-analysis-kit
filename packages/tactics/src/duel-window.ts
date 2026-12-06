@@ -48,14 +48,14 @@ function decodeTrack(
   coordScale: number,
   angleScale: number,
 ): DecodedTrack {
-  const scale = (arr: number[], by: number) => arr.map((value) => value / by);
+  const scaleAngle = (arr: number[], by: number) => arr.map((value) => value / by);
   return {
     playerIndex: track.playerIndex,
-    x: scale(decodeDelta(track.x), coordScale),
-    y: scale(decodeDelta(track.y), coordScale),
-    z: scale(decodeDelta(track.z), coordScale),
-    yaw: scale(decodeDelta(track.yaw), angleScale),
-    pitch: scale(decodeDelta(track.pitch), angleScale),
+    x: decodeDelta(track.x).map((value) => value * coordScale),
+    y: decodeDelta(track.y).map((value) => value * coordScale),
+    z: decodeDelta(track.z).map((value) => value * coordScale),
+    yaw: scaleAngle(decodeDelta(track.yaw), angleScale),
+    pitch: scaleAngle(decodeDelta(track.pitch), angleScale),
     hp: [...track.hp],
     flash: [...track.flash],
   };

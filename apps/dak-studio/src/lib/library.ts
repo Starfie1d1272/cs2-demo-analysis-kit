@@ -284,7 +284,7 @@ async function importOnMainThread(
     loadStudioCalloutGrid(pkg.match.mapName),
   ]);
   const data = buildMatchRecords(pkg, { matchId, visibilityFor, calloutGrid });
-  return { meta: metaFromPackage(pkg), data };
+  return { meta: metaFromPackage(pkg), data, sourceFormatVersion: pkg.manifest.schemaVersion };
 }
 
 async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
@@ -395,7 +395,8 @@ export function invalidateLibrarySourceCaches(): void {
 //   import —— 解析 + 就地榨 facts，返回紧凑 {meta, facts}（含 replay 的整包不回主线程）
 const WORKER_POOL_SIZE = 4;
 
-export interface ImportWorkerResult {
+interface ImportWorkerResult {
+  sourceFormatVersion: string;
   meta: DemoMeta;
   data: MatchRecords;
 }
@@ -404,7 +405,7 @@ type PoolResult = DemoPackage | ImportWorkerResult | RadarField[];
 
 type WorkerReply = (
   | { id: number; ok: true; pkg: DemoPackage }
-  | { id: number; ok: true; meta: DemoMeta; data: MatchRecords }
+  | ({ id: number; ok: true } & ImportWorkerResult)
   | { id: number; ok: true; radarFields: RadarField[] }
   | { id: number; ok: false; error: string; diagnostic?: SafeDiagnostic }
 ) & { diagnostics?: SafeDiagnostic[] };
@@ -461,7 +462,12 @@ function makePoolWorker(): PoolWorker {
     if (reply.ok) {
       if ('pkg' in reply) task.resolve(reply.pkg);
       else if ('radarFields' in reply) task.resolve(reply.radarFields);
-      else task.resolve({ meta: reply.meta, data: reply.data });
+      else
+        task.resolve({
+          meta: reply.meta,
+          data: reply.data,
+          sourceFormatVersion: reply.sourceFormatVersion,
+        });
     } else settleWithFallback(task, reply.diagnostic ?? new Error(reply.error), pw.taskId);
     dispatchTasks();
   };
@@ -784,7 +790,7 @@ async function finishImport(
       );
     } catch (error) {
       if (!hasRollbackFailure(error)) {
-        for (const item of marked) await finishPending(item.id, item.prior, false).catch(() => {});
+        for (const item of marked) await restorePending(item.id, item.prior).catch(() => {});
       }
       invalidateIdentityIndex();
       for (const id of ids) pkgCache.delete(id);
@@ -974,7 +980,7 @@ async function importDemoFileUnlocked(
   } catch (err) {
     throw new Error(`${file.name}: ${err instanceof Error ? err.message : String(err)}`);
   }
-  const { meta: pkgMeta, data } = result;
+  const { meta: pkgMeta, data, sourceFormatVersion } = result;
   if (buffer.byteLength === 0) buffer = await file.arrayBuffer();
 
   const persistedId = existing?.id ?? id;
@@ -986,7 +992,7 @@ async function importDemoFileUnlocked(
     demoSha256,
     tags: normalizeTags([...(existing?.tags ?? []), ...tags]),
     sourceDemPath: preservedSourceDemPath,
-    builtWith: currentBuiltWith(),
+    builtWith: currentBuiltWith(sourceFormatVersion),
     sizeBytes: file.size,
     meta: { ...pkgMeta, matchDate: preservedMatchDate },
   });
@@ -1061,11 +1067,7 @@ async function markCommitPending(id: string): Promise<StudioDemoEntry | null> {
 }
 
 /** Caller still holds the lock; preserve metadata edited before acquisition. */
-async function finishPending(
-  id: string,
-  prior: StudioDemoEntry,
-  success: boolean,
-): Promise<StudioDemoEntry | null> {
+async function restorePending(id: string, prior: StudioDemoEntry): Promise<StudioDemoEntry | null> {
   const storage = getStorage();
   const ref = { namespace: 'demos', key: id };
   for (let attempt = 0; attempt < 20; attempt++) {
@@ -1074,8 +1076,8 @@ async function finishPending(
     const latest = normalizeEntry(snapshot.value as StudioDemoEntry);
     const next = {
       ...latest,
-      builtWith: success ? currentBuiltWith() : prior.pendingCommit ? undefined : prior.builtWith,
-      pendingCommit: success || !prior.pendingCommit ? undefined : prior.pendingCommit,
+      builtWith: prior.pendingCommit ? undefined : prior.builtWith,
+      pendingCommit: prior.pendingCommit,
     };
     if (await storage.compareAndWriteRecords([snapshot], [{ ...ref, kind: 'put', value: next }])) {
       if (identityIndex) addToIdentityIndex(identityIndex, next);
@@ -1206,15 +1208,17 @@ export async function rebuildFactsFromZip(id: string): Promise<StudioDemoEntry |
     const current = await demoBlobs.get(id);
     if (!current || (await sha256Hex(current)) !== sourceHash) throw changed();
   };
-  let data: MatchRecords;
+  let result: ImportWorkerResult;
   try {
-    ({ data } = await importInWorker(buffer.slice(0), matchId, false));
+    result = await importInWorker(buffer.slice(0), matchId, false);
   } catch (error) {
     throw new Error(
       `${source.fileName}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
     );
   }
+
+  const { data, sourceFormatVersion } = result;
 
   return withImportLocks([`entry:${id}`, `match:${matchId}`, `zip:${sourceHash}`], () =>
     withLibraryCommit(commitKeys(source), async () => {
@@ -1248,7 +1252,11 @@ export async function rebuildFactsFromZip(id: string): Promise<StudioDemoEntry |
                 matchIdForEntry(latest) !== matchId
               )
                 throw changed();
-              const next = { ...latest, builtWith: currentBuiltWith(), pendingCommit: undefined };
+              const next = {
+                ...latest,
+                builtWith: currentBuiltWith(sourceFormatVersion),
+                pendingCommit: undefined,
+              };
               if (
                 await storage.compareAndWriteRecords(
                   [snapshot],
@@ -1268,7 +1276,7 @@ export async function rebuildFactsFromZip(id: string): Promise<StudioDemoEntry |
         if (!committed && !hasRollbackFailure(error)) {
           try {
             await verifyZip();
-            await finishPending(id, prior, false);
+            await restorePending(id, prior);
           } catch {
             /* leave stale */
           }
