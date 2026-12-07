@@ -103,7 +103,10 @@ export function ReplayViewer({
     normalized?.level,
     onStateChange,
   ]);
-  const mapDef = useMemo(() => getMapDefinition(map.name), [map.name]);
+  const mapDef = useMemo(
+    () => getMapDefinition(map.name, { revision: map.assetRevision }),
+    [map.name, map.assetRevision],
+  );
   const baseMapInfo = useMemo(() => (mapDef ? createRadarMapInfo(mapDef) : null), [mapDef]);
   const round = replay.rounds.find((row) => row.roundNumber === normalized?.roundNumber);
   const playing = normalized?.playing ?? false;
@@ -165,12 +168,12 @@ export function ReplayViewer({
         ? buildRadarReplayTimeline({
             replay,
             round,
-            map: { name: map.name },
+            map: { name: map.name, assetRevision: map.assetRevision },
             mapInfo: effectiveMapInfo ?? undefined,
             playerNumbers,
           })
         : null,
-    [round, replay, map.name, effectiveMapInfo, playerNumbers],
+    [round, replay, map.name, map.assetRevision, effectiveMapInfo, playerNumbers],
   );
   const sampler = useMemo(() => (timeline ? new ReplaySampler(timeline) : null), [timeline]);
   const sampleOptions = useMemo(

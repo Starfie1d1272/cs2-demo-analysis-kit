@@ -183,7 +183,7 @@ export function HeatmapCanvas({
   };
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const calibration = getMapCalibration(map.name);
+  const calibration = getMapCalibration(map.name, { revision: map.assetRevision });
   // de_nuke / de_vertigo 双层：按 z 高度把点位拆到上下层分别渲染
   const dualLevel = !!(calibration && hasLowerLevel(calibration) && map.lowerRadarImageUrl);
   const [level, setLevel] = useState<MapLevel>('upper');

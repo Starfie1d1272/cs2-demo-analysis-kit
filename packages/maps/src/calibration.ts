@@ -3,6 +3,8 @@ import {
   getLatestSnapshot,
   getMap,
   normalizedToReferencePixel,
+  resolveSnapshot,
+  SnapshotNotFoundError,
   worldToNormalized,
   type GameDataSnapshot,
   type MapDefinition,
@@ -24,8 +26,67 @@ export interface RadarPoint {
   outOfBounds: boolean;
 }
 
+export interface MapSnapshotContext {
+  readonly revision?: string | null;
+  readonly gameBuild?: string | number | null;
+}
+
+export interface ResolvedMapSnapshot {
+  readonly snapshot: GameDataSnapshot;
+  readonly revision: string;
+  readonly exact: boolean;
+}
+
 /** Dataset revision; metadata changes invalidate cached radar fields. */
 export const MAP_CALIBRATION_VERSION = '2';
+
+function isGameDataSnapshot(
+  value: GameDataSnapshot | MapSnapshotContext | null | undefined,
+): value is GameDataSnapshot {
+  return value != null && typeof value === 'object' && 'manifest' in value && 'maps' in value;
+}
+
+/**
+ * Resolve a historical `@cs2-toolkit/game-data` snapshot from an analysis context
+ * (`revision` or `gameBuild`), falling back safely to the latest snapshot when
+ * unrecognized or omitted so callers share one unified resolution path.
+ */
+export function resolveMapSnapshot(context?: MapSnapshotContext | null): ResolvedMapSnapshot {
+  const revision =
+    typeof context?.revision === 'string' && context.revision.trim() !== ''
+      ? context.revision.trim()
+      : undefined;
+  const gameBuild =
+    context?.gameBuild != null && String(context.gameBuild).trim() !== ''
+      ? String(context.gameBuild).trim()
+      : undefined;
+
+  if (revision || gameBuild) {
+    try {
+      const res = resolveSnapshot({
+        mode: 'historical',
+        ...(revision ? { revision } : {}),
+        ...(gameBuild ? { gameBuild } : {}),
+      });
+      if (res.status === 'exact') {
+        return { snapshot: res.snapshot, revision: res.revision, exact: true };
+      }
+    } catch (error) {
+      // Never swallow SnapshotConflictError when revision & gameBuild disagree.
+      if (!(error instanceof SnapshotNotFoundError)) throw error;
+    }
+  }
+
+  const latest = getLatestSnapshot();
+  return { snapshot: latest, revision: latest.manifest.revision, exact: false };
+}
+
+function resolveSnapshotArg(
+  snapshotOrContext?: GameDataSnapshot | MapSnapshotContext | null,
+): GameDataSnapshot {
+  if (isGameDataSnapshot(snapshotOrContext)) return snapshotOrContext;
+  return resolveMapSnapshot(snapshotOrContext).snapshot;
+}
 
 function toMapCalibration(def: MapDefinition): MapCalibration {
   return {
@@ -40,16 +101,18 @@ function toMapCalibration(def: MapDefinition): MapCalibration {
 
 export function getMapDefinition(
   mapName: string,
-  snapshot: GameDataSnapshot = getLatestSnapshot(),
+  snapshotOrContext?: GameDataSnapshot | MapSnapshotContext | null,
 ): MapDefinition | null {
-  return getMap(snapshot, mapName);
+  return getMap(resolveSnapshotArg(snapshotOrContext), mapName);
 }
 
 export function getCalibrationSha256(
   mapName: string,
-  snapshot: GameDataSnapshot = getLatestSnapshot(),
+  snapshotOrContext?: GameDataSnapshot | MapSnapshotContext | null,
 ): string | null {
-  return getMap(snapshot, mapName)?.calibration.calibrationSha256 ?? null;
+  return (
+    getMap(resolveSnapshotArg(snapshotOrContext), mapName)?.calibration.calibrationSha256 ?? null
+  );
 }
 
 export const MAP_CALIBRATIONS: Readonly<Record<string, MapCalibration>> = Object.freeze(
@@ -60,14 +123,19 @@ export const MAP_CALIBRATIONS: Readonly<Record<string, MapCalibration>> = Object
 
 export function getMapCalibration(
   mapName: string,
-  snapshot?: GameDataSnapshot,
+  snapshotOrContext?: GameDataSnapshot | MapSnapshotContext | null,
 ): MapCalibration | null {
-  if (snapshot === undefined) {
+  if (snapshotOrContext == null) {
     const def = getMapDefinition(mapName);
     return def ? (MAP_CALIBRATIONS[def.id] ?? toMapCalibration(def)) : null;
   }
-  const def = getMapDefinition(mapName, snapshot);
-  return def ? toMapCalibration(def) : null;
+  const snapshot = resolveSnapshotArg(snapshotOrContext);
+  const def = getMap(snapshot, mapName);
+  if (!def) return null;
+  if (snapshot === getLatestSnapshot()) {
+    return MAP_CALIBRATIONS[def.id] ?? toMapCalibration(def);
+  }
+  return toMapCalibration(def);
 }
 
 export type MapLevel = 'upper' | 'lower';

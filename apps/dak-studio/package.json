@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@cs2-toolkit/assets": "0.1.0",
-    "@cs2-toolkit/game-data": "0.1.1",
+    "@cs2-toolkit/game-data": "0.2.0",
     "@cs2dak/analytics": "workspace:*",
     "@cs2dak/cohort": "workspace:*",
     "@cs2dak/contract": "workspace:*",

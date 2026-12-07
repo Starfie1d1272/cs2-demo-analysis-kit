@@ -43,7 +43,7 @@ const EFFECT_SECONDS = { smoke: 20, molotov: 7, incendiary: 5.5, decoy: 15 };
 interface TimelineInput {
   replay: WorkspaceReplay;
   round: WorkspaceReplayRound;
-  map: Pick<MapView, 'name'>;
+  map: Pick<MapView, 'name' | 'assetRevision'>;
   mapInfo?: RadarMapInfo;
   playerNumbers: Readonly<Record<string, string>>;
 }
@@ -55,7 +55,7 @@ export function buildRadarReplayTimeline({
   mapInfo: explicitMapInfo,
   playerNumbers,
 }: TimelineInput): RadarReplayTimeline {
-  const mapDef = getMapDefinition(map.name);
+  const mapDef = getMapDefinition(map.name, { revision: map.assetRevision });
   if (!mapDef) return { mapId: map.name, samples: [] };
 
   const mapInfo = explicitMapInfo ?? createRadarMapInfo(mapDef);

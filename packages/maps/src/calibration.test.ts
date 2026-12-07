@@ -1,3 +1,4 @@
+import { SnapshotConflictError } from '@cs2-toolkit/game-data';
 import { describe, expect, it } from 'vitest';
 import {
   MAP_CALIBRATIONS,
@@ -6,6 +7,7 @@ import {
   getMapCalibration,
   getMapDefinition,
   hasLowerLevel,
+  resolveMapSnapshot,
   levelAt,
   worldToRadar,
 } from './calibration.js';
@@ -106,5 +108,27 @@ describe('calibration', () => {
     expect(ACTIVE_DUTY_MAPS).toContain('de_cache');
     expect(ACTIVE_DUTY_MAPS).not.toContain('de_overpass');
     expect(SPATIAL_ASSET_MAPS).toContain('de_overpass');
+  });
+
+  it('resolves historical snapshots by revision or gameBuild and falls back safely on unknown selectors', () => {
+    const byBuild = resolveMapSnapshot({ gameBuild: '26879581' });
+    expect(byBuild.exact).toBe(true);
+    expect(byBuild.revision).toBe('2026-11-23-build-26879581');
+
+    const byRevision = resolveMapSnapshot({ revision: byBuild.revision });
+    expect(byRevision.exact).toBe(true);
+    expect(byRevision.snapshot).toBe(byBuild.snapshot);
+
+    const unknown = resolveMapSnapshot({ revision: 'unknown-historical-rev' });
+    expect(unknown.exact).toBe(false);
+    expect(unknown.revision).toBe(byBuild.revision);
+
+    expect(getMapCalibration('de_nuke', { revision: byBuild.revision })).toBe(
+      MAP_CALIBRATIONS.de_nuke,
+    );
+    expect(getMapDefinition('de_nuke', { gameBuild: '26879581' })?.id).toBe('de_nuke');
+    expect(() =>
+      resolveMapSnapshot({ revision: byBuild.revision, gameBuild: '99999999' }),
+    ).toThrow(SnapshotConflictError);
   });
 });

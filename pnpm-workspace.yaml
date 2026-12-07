@@ -9,5 +9,6 @@ trustPolicy: no-downgrade
 trustPolicyExcludePrune: true
 blockExoticSubdeps: true
 minimumReleaseAgeExclude:
+  - '@cs2-toolkit/game-data@0.2.0'
   - '@cs2-toolkit/radar@0.2.1'
 verifyDepsBeforeRun: error
