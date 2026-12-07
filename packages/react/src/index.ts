@@ -1,8 +1,4 @@
-export {
-  ReplayViewer,
-  createUrlRadarAssetBinding,
-  type ReplayViewerProps,
-} from './components/ReplayViewer';
+export { ReplayViewer, type ReplayViewerProps } from './components/ReplayViewer';
 export { ScoreboardTable, type ScoreboardTableProps } from './components/ScoreboardTable';
 export { RoundTimeline } from './components/RoundTimeline';
 export { EconomyPanel } from './components/EconomyPanel';

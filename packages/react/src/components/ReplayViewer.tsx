@@ -30,11 +30,13 @@ import { RadarView } from '@cs2-toolkit/radar/react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useReplayPlaybackClock } from '../replay/replay-playback-clock';
-import { buildRadarReplayTimeline, replayTickrate } from '../replay/timeline-adapter';
+import {
+  buildRadarReplayTimeline,
+  replayTickrate,
+  selectActiveGroundDefusers,
+} from '../replay/timeline-adapter';
 import { KillFeed } from './KillFeed';
 import { Panel } from './Panel';
-
-export { createUrlRadarAssetBinding } from '@cs2-toolkit/radar';
 
 export const DAK_REPLAY_THEME: RadarThemeInput = {
   layout: 'clean',
@@ -262,9 +264,7 @@ export function ReplayViewer({
       ...radarCanvasPoint(normalizedPoint, placement?.viewport ?? null, placement?.rect ?? null),
     };
   };
-  const activeGroundDefusers = (round.groundDefusers ?? []).filter(
-    (gd) => currentTick >= gd.startTick && currentTick <= gd.endTick,
-  );
+  const activeGroundDefusers = selectActiveGroundDefusers(round, currentTick);
 
   const selectedRoundIndex = Math.max(
     0,

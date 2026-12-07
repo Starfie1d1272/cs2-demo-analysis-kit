@@ -1070,14 +1070,12 @@
   grid-template-columns: 52px 44px minmax(0, 1fr);
 }
 
-.dak-round-detail,
-.dak-replay-meta {
+.dak-round-detail {
   display: grid;
   gap: 12px;
 }
 
-.dak-fact-grid,
-.dak-replay-meta {
+.dak-fact-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -1267,20 +1265,6 @@
   grid-area: roster-right;
 }
 
-.dak-replay-stage-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  color: var(--dak-fg-mid);
-  font-family: var(--dak-mono);
-  font-size: 12px;
-}
-
-.dak-replay-stage-head span {
-  color: var(--dak-fg);
-  font-weight: 800;
-}
 
 .dak-playback {
   display: grid;
@@ -1407,11 +1391,6 @@
   background: rgba(73, 182, 255, 0.13);
 }
 
-.dak-replay-meta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(70px, 1fr));
-  gap: 6px;
-}
 
 .dak-frame-player-list {
   display: grid;

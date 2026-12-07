@@ -509,7 +509,7 @@ importers:
         version: 0.1.1
       '@cs2-toolkit/radar':
         specifier: 0.2.0
-        version: 0.2.0(react@19.3.0)
+        version: 0.2.0(react@19.3.1)
       '@cs2dak/maps':
         specifier: workspace:*
         version: link:../maps
@@ -1915,11 +1915,11 @@ snapshots:
 
   '@cs2-toolkit/game-data@0.1.1': {}
 
-  '@cs2-toolkit/radar@0.2.0(react@19.3.0)':
+  '@cs2-toolkit/radar@0.2.0(react@19.3.1)':
     dependencies:
       '@cs2-toolkit/game-data': 0.1.1
     optionalDependencies:
-      react: 19.3.0
+      react: 19.3.1
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReplayPlaybackClock } from './replay-playback-clock';
+import { ReplayPlaybackClock, sampleOptionsEqual } from './replay-playback-clock';
 
 describe('ReplayPlaybackClock', () => {
   it.each([0.5, 1, 2, 4] as const)('advances at %sx and throttles tick updates', (speed) => {
@@ -43,5 +43,26 @@ describe('ReplayPlaybackClock', () => {
     expect(clock.advance(1150)).toEqual({ tick: 704, playing: false });
     expect(clock.timeMs).toBe(1000);
     expect(clock.advance(1200)).toBeNull();
+  });
+
+  it('detects presentation sample option changes while paused', () => {
+    expect(
+      sampleOptionsEqual(
+        { showGrenades: true, grenadeTrailMode: 'full-history' },
+        { showGrenades: true, grenadeTrailMode: 'full-history' },
+      ),
+    ).toBe(true);
+    expect(
+      sampleOptionsEqual(
+        { showGrenades: true, grenadeTrailMode: 'full-history' },
+        { showGrenades: false, grenadeTrailMode: 'full-history' },
+      ),
+    ).toBe(false);
+    expect(
+      sampleOptionsEqual(
+        { showGrenades: true, grenadeTrailMode: 'full-history' },
+        { showGrenades: true, grenadeTrailMode: 'short' },
+      ),
+    ).toBe(false);
   });
 });

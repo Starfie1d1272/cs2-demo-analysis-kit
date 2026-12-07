@@ -7,7 +7,17 @@ import { tickToTimeMs, timeMsToTick } from './timeline-adapter';
 
 type PlaybackState = Pick<ReplayViewState, 'tick' | 'playing' | 'speed'>;
 
-export type ReplayClockSampleOptions = Omit<ReplaySampleOptions, 'reducedMotion'>;
+export type ReplayClockSampleOptions = Pick<
+  ReplaySampleOptions,
+  'showGrenades' | 'grenadeTrailMode'
+>;
+
+export function sampleOptionsEqual(
+  a: ReplayClockSampleOptions | undefined,
+  b: ReplayClockSampleOptions | undefined,
+): boolean {
+  return a?.showGrenades === b?.showGrenades && a?.grenadeTrailMode === b?.grenadeTrailMode;
+}
 
 export class ReplayPlaybackClock {
   timeMs = 0;
@@ -56,17 +66,6 @@ export class ReplayPlaybackClock {
     if (!playing) this.state = { ...this.state, playing: false };
     return { tick, playing };
   }
-}
-
-function sampleOptionsEqual(
-  a: ReplayClockSampleOptions | undefined,
-  b: ReplayClockSampleOptions | undefined,
-): boolean {
-  return (
-    a?.showGrenades === b?.showGrenades &&
-    a?.grenadeTrailMode === b?.grenadeTrailMode &&
-    a?.activeLayerOverride === b?.activeLayerOverride
-  );
 }
 
 export function useReplayPlaybackClock(

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildRadarReplayTimeline,
   DAK_TEAM_COLORS,
+  selectActiveGroundDefusers,
   tickToTimeMs,
   timeMsToTick,
 } from './timeline-adapter';
@@ -95,7 +96,6 @@ describe('buildRadarReplayTimeline', () => {
       round,
       map,
       playerNumbers,
-      activeLayer: 'lower',
     });
     expect(timeline.samples.map((sample) => sample.sourceTimeMs)).toEqual([0, 125, 250]);
     expect(timeline.samples[0].sampleGapMs).toBe(188);
@@ -112,7 +112,7 @@ describe('buildRadarReplayTimeline', () => {
     expect(sampler.sample(124).players).toEqual([]);
     const seeked = new ReplaySampler(timeline).sample(188);
     expect(sampler.sample(188)).toEqual(seeked);
-    expect(seeked.activeLayer).toBe('lower');
+    expect(seeked.activeLayer).toBe('default');
     expect(seeked.players[0].lifeState).toBe('alive');
     expect(seeked.players[0].color).toBe(DAK_TEAM_COLORS.teamA);
     expect(seeked.players[0].hasDefuseKit).toBe(true);
@@ -121,7 +121,7 @@ describe('buildRadarReplayTimeline', () => {
     expect(sampler.sample(900).sourceTimeMs).toBe(250);
   });
 
-  it('preserves projectile throwerIndex/color, real effectDurationSeconds, inferno points, and sample-time showGrenades', () => {
+  it('preserves projectile throwerIndex/color, single-source effect duration, inferno points, and sample-time showGrenades', () => {
     const roundWithEvents = {
       ...oldReplay.rounds[0],
       players: [{ ...oldReplay.rounds[0].players[0], playerIndex: 7 }],
@@ -134,6 +134,14 @@ describe('buildRadarReplayTimeline', () => {
           grenadeId: 'smoke-early',
           effectTick: 648,
           destroyTick: 648 + 64 * 10, // early disperse after 10s
+        },
+        {
+          ...molotov,
+          grenade: 'incendiary',
+          throwerIndex: 7,
+          grenadeId: 'inc-invalid-destroy',
+          effectTick: 648,
+          destroyTick: 648, // invalid destroyTick <= effectTick falls back to 5.5s for both endTick & duration
         },
         { ...molotov, grenade: 'flashbang', effectTick: 647 },
       ],
@@ -155,7 +163,7 @@ describe('buildRadarReplayTimeline', () => {
     });
     const round = replay.rounds[0];
     const timeline = buildRadarReplayTimeline({ replay, round, map, playerNumbers });
-    const [first, second, inferno, smoke] = timeline.samples[1].payload.grenades;
+    const [first, second, inferno, smoke, incFallback] = timeline.samples[1].payload.grenades;
     expect(first.sourceEntityId).not.toBe(second.sourceEntityId);
     expect(first.ownerSourceId).toBe('player');
     expect(first.color).toBe(DAK_TEAM_COLORS.teamA);
@@ -172,6 +180,14 @@ describe('buildRadarReplayTimeline', () => {
       effectDurationSeconds: 10,
       color: DAK_TEAM_COLORS.teamA,
     });
+    expect(incFallback).toMatchObject({
+      kind: 'inferno',
+      effectDurationSeconds: 5.5,
+    });
+    // Still active at tick 656 because endTick also fell back to effectTick + 5.5 * 64
+    expect(
+      timeline.samples[2].payload.grenades.some((g) => g.sourceEntityId.includes('inc-invalid')),
+    ).toBe(true);
     expect(timeline.events).toMatchObject([
       { type: 'shot', atMs: 93.75, boundary: 'match:r3', sourcePlayerId: 'player', weapon: 'ak47' },
       { type: 'grenade-detonate', atMs: 109.375, kind: 'flashbang' },
@@ -189,6 +205,37 @@ describe('buildRadarReplayTimeline', () => {
     const hidden = sampler.sample(150, { showGrenades: false });
     expect(hidden.grenades).toEqual([]);
     expect(hidden.exits).toEqual([]);
+  });
+
+  it('uses half-open [startTick, endTick) for ground C4 and ground defusers without overwriting carried state', () => {
+    const roundWithPickups = {
+      ...oldReplay.rounds[0],
+      groundBombs: [{ startTick: 640, endTick: 648, x: position.x, y: position.y, z: 0 }],
+      groundDefusers: [{ startTick: 640, endTick: 648, x: position.x, y: position.y, z: 0 }],
+      players: [
+        {
+          ...oldReplay.rounds[0].players[0],
+          frames: [
+            { ...frame, tick: 640, hasBomb: false, hasDefuseKit: false },
+            { ...frame, tick: 648, hasBomb: true, hasDefuseKit: true },
+            { ...frame, tick: 656, hasBomb: true, hasDefuseKit: true },
+          ],
+        },
+      ],
+    };
+    const replay = workspaceReplaySchema.parse({ ...oldReplay, rounds: [roundWithPickups] });
+    const round = replay.rounds[0];
+    const timeline = buildRadarReplayTimeline({ replay, round, map, playerNumbers });
+
+    // At drop tick 640: bomb is dropped and ground defuser is active
+    expect(timeline.samples[0].payload.bomb?.state).toBe('dropped');
+    expect(selectActiveGroundDefusers(round, 640)).toHaveLength(1);
+
+    // At pickup tick 648 (endTick): carried bomb is NOT overwritten by dropped ground bomb,
+    // and ground defuser is already cleared
+    expect(timeline.samples[1].payload.bomb?.state).toBe('carried');
+    expect(timeline.samples[1].payload.bomb?.sourcePlayerId).toBe('player');
+    expect(selectActiveGroundDefusers(round, 648)).toHaveLength(0);
   });
 
   it('deterministically evaluates C4 exploded/exploding stateSinceMs across forward and backward seeks', () => {

@@ -29,6 +29,15 @@ export function replayTickrate(tickrate: WorkspaceReplay['tickrate']): number {
   return tickrate && tickrate > 0 ? tickrate : 64;
 }
 
+export function selectActiveGroundDefusers(
+  round: Pick<WorkspaceReplayRound, 'groundDefusers'>,
+  currentTick: number,
+) {
+  return (round.groundDefusers ?? []).filter(
+    (gd) => currentTick >= gd.startTick && currentTick < gd.endTick,
+  );
+}
+
 const EFFECT_SECONDS = { smoke: 20, molotov: 7, incendiary: 5.5, decoy: 15 };
 
 interface TimelineInput {
@@ -37,7 +46,6 @@ interface TimelineInput {
   map: Pick<MapView, 'name'>;
   mapInfo?: RadarMapInfo;
   playerNumbers: Readonly<Record<string, string>>;
-  activeLayer?: 'default' | 'lower';
 }
 
 export function buildRadarReplayTimeline({
@@ -46,7 +54,6 @@ export function buildRadarReplayTimeline({
   map,
   mapInfo: explicitMapInfo,
   playerNumbers,
-  activeLayer = 'default',
 }: TimelineInput): RadarReplayTimeline {
   const mapDef = getMapDefinition(map.name);
   if (!mapDef) return { mapId: map.name, samples: [] };
@@ -111,17 +118,18 @@ export function buildRadarReplayTimeline({
     const sourceEntityId = `fx:${round.roundNumber}:${row.grenadeId ?? index}:${row.effectTick}:${row.grenade}`;
     const kind =
       row.grenade === 'molotov' || row.grenade === 'incendiary' ? 'inferno' : row.grenade;
-    const effectDurationSeconds =
+    const endTick =
       row.destroyTick != null && row.destroyTick > row.effectTick
-        ? (row.destroyTick - row.effectTick) / tickrate
-        : EFFECT_SECONDS[row.grenade];
+        ? row.destroyTick
+        : row.effectTick + EFFECT_SECONDS[row.grenade] * tickrate;
+    const effectDurationSeconds = (endTick - row.effectTick) / tickrate;
     const ownerSourceId =
       row.throwerIndex == null ? null : (steamIdByIndex.get(row.throwerIndex) ?? null);
     const color =
       row.throwerIndex == null ? null : (teamColorByIndex.get(row.throwerIndex) ?? null);
     effects.push({
       startTick: row.effectTick,
-      endTick: row.destroyTick ?? row.effectTick + EFFECT_SECONDS[row.grenade] * tickrate,
+      endTick,
       utility: {
         sourceEntityId,
         kind,
@@ -190,8 +198,8 @@ export function buildRadarReplayTimeline({
         stateSinceMs: atMs(stateSinceTick),
         position: point(plant.x, plant.y, plant.z ?? 0),
       };
-    } else {
-      const drop = round.groundBombs?.find((row) => tick >= row.startTick && tick <= row.endTick);
+    } else if (!bomb) {
+      const drop = round.groundBombs?.find((row) => tick >= row.startTick && tick < row.endTick);
       if (drop) {
         bomb = {
           state: 'dropped',
@@ -232,7 +240,7 @@ export function buildRadarReplayTimeline({
       boundary,
       sequence: index,
       sourceTimeMs: atMs(tick),
-      activeLayer: mapInfo.layers.includes(activeLayer) ? activeLayer : (mapInfo.layers[0] ?? null),
+      activeLayer: mapInfo.layers[0] ?? null,
       sampleGapMs,
       payload: { players, bomb, grenades },
     };
