@@ -33,7 +33,7 @@
   },
   "dependencies": {
     "@cs2-toolkit/game-data": "0.1.1",
-    "@cs2-toolkit/radar": "0.1.0",
+    "@cs2-toolkit/radar": "0.2.0",
     "@cs2dak/maps": "workspace:*",
     "@cs2dak/presentation": "workspace:*",
     "lucide-react": "^1.86.0"

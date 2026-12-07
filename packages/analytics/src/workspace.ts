@@ -956,6 +956,7 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
       // v3 起 x/y/z 为差分编码（首元素绝对值 + 后续 delta），前缀和解码后 × coordScale 还原游戏单位
       projectiles: (roundRow.projectiles ?? []).map((proj) => ({
         grenade: proj.grenade,
+        throwerIndex: proj.throwerIndex ?? null,
         startTick: proj.startTick,
         x: decodeDelta(proj.x).map((v) => v * (replay.meta.coordScale || 1)),
         y: decodeDelta(proj.y).map((v) => v * (replay.meta.coordScale || 1)),

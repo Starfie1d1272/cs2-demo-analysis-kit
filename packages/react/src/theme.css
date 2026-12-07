@@ -1369,8 +1369,8 @@
   opacity: 0.55;
 }
 
-.dak-replay-playertrace-teamA { stroke: var(--dak-team-a, #4db8ff); }
-.dak-replay-playertrace-teamB { stroke: var(--dak-team-b, #ff7a21); }
+.dak-replay-playertrace-teamA { stroke: var(--dak-accent, #ff7a21); }
+.dak-replay-playertrace-teamB { stroke: var(--dak-accent-b, #49b6ff); }
 
 .dak-replay-killline {
   stroke: rgba(255, 92, 92, 0.85);

@@ -1,11 +1,13 @@
 import type { ReplayViewState, WorkspaceReplayRound } from '@cs2dak/presentation';
 import { replayEndTick } from '@cs2dak/presentation/replay-clock';
-import type { ReplaySampler } from '@cs2-toolkit/radar';
+import type { ReplaySampleOptions, ReplaySampler } from '@cs2-toolkit/radar';
 import type { RadarRenderSource } from '@cs2-toolkit/radar/react';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { tickToTimeMs, timeMsToTick } from './timeline-adapter';
 
 type PlaybackState = Pick<ReplayViewState, 'tick' | 'playing' | 'speed'>;
+
+export type ReplayClockSampleOptions = Omit<ReplaySampleOptions, 'reducedMotion'>;
 
 export class ReplayPlaybackClock {
   timeMs = 0;
@@ -56,12 +58,24 @@ export class ReplayPlaybackClock {
   }
 }
 
+function sampleOptionsEqual(
+  a: ReplayClockSampleOptions | undefined,
+  b: ReplayClockSampleOptions | undefined,
+): boolean {
+  return (
+    a?.showGrenades === b?.showGrenades &&
+    a?.grenadeTrailMode === b?.grenadeTrailMode &&
+    a?.activeLayerOverride === b?.activeLayerOverride
+  );
+}
+
 export function useReplayPlaybackClock(
   round: WorkspaceReplayRound | undefined,
   tickrate: number,
   sampler: ReplaySampler | null,
   state: ReplayViewState | null,
   onStateChange: (state: ReplayViewState) => void,
+  sampleOptions?: ReplayClockSampleOptions,
 ) {
   const clock = useMemo(() => {
     const startTick = round?.startTick ?? 0;
@@ -69,14 +83,19 @@ export function useReplayPlaybackClock(
     return new ReplayPlaybackClock(startTick, endTimeMs, tickrate);
   }, [round, tickrate]);
 
-  const inputs = useRef({ clock, sampler, state, onStateChange });
+  const inputs = useRef({ clock, sampler, state, onStateChange, sampleOptions });
   const listeners = useMemo(() => new Set<() => void>(), []);
   const notify = () => listeners.forEach((listener) => listener());
   const renderSource = useMemo<RadarRenderSource>(
     () => ({
       getState: (_now, options) => {
-        const { clock, sampler } = inputs.current;
-        return sampler?.sample(clock.timeMs, options) ?? null;
+        const { clock, sampler, sampleOptions: currentSampleOptions } = inputs.current;
+        return (
+          sampler?.sample(clock.timeMs, {
+            ...currentSampleOptions,
+            ...options,
+          }) ?? null
+        );
       },
       subscribe(listener) {
         listeners.add(listener);
@@ -88,12 +107,13 @@ export function useReplayPlaybackClock(
 
   useLayoutEffect(() => {
     const previous = inputs.current;
-    inputs.current = { clock, sampler, state, onStateChange };
+    inputs.current = { clock, sampler, state, onStateChange, sampleOptions };
     if (state) clock.sync(state, performance.now());
     if (
       previous.clock !== clock ||
       previous.sampler !== sampler ||
-      previous.state?.tick !== state?.tick
+      previous.state?.tick !== state?.tick ||
+      !sampleOptionsEqual(previous.sampleOptions, sampleOptions)
     )
       notify();
   });

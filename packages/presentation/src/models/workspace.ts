@@ -251,6 +251,7 @@ export const workspaceReplayGrenadeSchema = z.object({
 /** 道具飞行轨迹（v2.3+ 导出包才有），与玩家帧同一时间网格。 */
 export const workspaceReplayProjectileSchema = z.object({
   grenade: grenadeTypeSchema,
+  throwerIndex: z.number().int().nonnegative().nullable().optional().default(null),
   startTick: z.number().int().positive(),
   x: z.array(z.number()),
   y: z.array(z.number()),

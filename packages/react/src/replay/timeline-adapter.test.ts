@@ -1,8 +1,17 @@
 import { getMapDefinition } from '@cs2dak/maps/calibration';
 import { normalizeReplayViewState, workspaceReplaySchema } from '@cs2dak/presentation';
-import { ReplaySampler } from '@cs2-toolkit/radar';
+import {
+  createRadarMapInfo,
+  createUrlRadarAssetBinding,
+  ReplaySampler,
+} from '@cs2-toolkit/radar';
 import { describe, expect, it } from 'vitest';
-import { buildRadarReplayTimeline, tickToTimeMs, timeMsToTick } from './timeline-adapter';
+import {
+  buildRadarReplayTimeline,
+  DAK_TEAM_COLORS,
+  tickToTimeMs,
+  timeMsToTick,
+} from './timeline-adapter';
 
 const map = {
   name: 'de_nuke',
@@ -20,6 +29,7 @@ const frame = {
   weapon: null,
   alive: true,
   flashed: false,
+  flashRemainingSeconds: 0,
   hasBomb: false,
   hasDefuseKit: false,
 };
@@ -38,41 +48,64 @@ const oldReplay = {
   sampleRate: 8,
   tickrate: 64,
   capabilities: { hasDefuseKit: false },
-  rounds: [{
-    roundNumber: 3,
-    startTick: 640,
-    freezeEndTick: 643,
-    tickStep: 8,
-    frameCount: 3,
-    targetEndTick: 701,
-    bomb: null,
-    kills: [],
-    grenades: [molotov],
-    projectiles: [],
-    players: [{
-      steamId64: 'player',
-      name: 'Player',
-      teamKey: 'teamA',
-      side: 'ct',
-      frames: [
-        frame,
-        { ...frame, tick: 648, x: frame.x + 10 },
-        { ...frame, tick: 656, hp: 0, alive: false },
+  rounds: [
+    {
+      roundNumber: 3,
+      startTick: 640,
+      freezeEndTick: 643,
+      tickStep: 8,
+      frameCount: 3,
+      targetEndTick: 701,
+      bomb: null,
+      kills: [],
+      grenades: [molotov],
+      projectiles: [],
+      players: [
+        {
+          steamId64: 'player',
+          name: 'Player',
+          teamKey: 'teamA',
+          side: 'ct',
+          frames: [
+            frame,
+            {
+              ...frame,
+              tick: 648,
+              x: frame.x + 10,
+              hasDefuseKit: true,
+              flashed: true,
+              flashRemainingSeconds: 1.5,
+            },
+            { ...frame, tick: 656, hp: 0, alive: false },
+          ],
+        },
       ],
-    }],
-  }],
+    },
+  ],
 };
 const playerNumbers = { player: '1' };
 
 describe('buildRadarReplayTimeline', () => {
-  it('keeps real frames only and samples identically after playback and seek', () => {
+  it('keeps real frames only, passes DAK team color/kit/flash fields, and samples identically after playback and seek', () => {
     const replay = workspaceReplaySchema.parse(oldReplay);
     const round = replay.rounds[0];
     delete round.players[0].frames[0];
-    const timeline = buildRadarReplayTimeline({ replay, round, map, playerNumbers, activeLayer: 'lower' });
+    const timeline = buildRadarReplayTimeline({
+      replay,
+      round,
+      map,
+      playerNumbers,
+      activeLayer: 'lower',
+    });
     expect(timeline.samples.map((sample) => sample.sourceTimeMs)).toEqual([0, 125, 250]);
     expect(timeline.samples[0].sampleGapMs).toBe(188);
-    expect(timeline.samples[1].payload.players[0].facing?.y).toBe(-1);
+    const sampledPlayer = timeline.samples[1].payload.players[0];
+    expect(sampledPlayer.facing?.y).toBe(-1);
+    expect(sampledPlayer.color).toBe(DAK_TEAM_COLORS.teamA);
+    expect(sampledPlayer.hasDefuseKit).toBe(true);
+    expect(sampledPlayer.flashed).toBe(true);
+    expect(sampledPlayer.flashRemainingSeconds).toBe(1.5);
+    expect(sampledPlayer.flashAmount).toBeUndefined();
 
     const sampler = new ReplaySampler(timeline);
     expect(sampler.sample(0).players).toEqual([]);
@@ -81,20 +114,32 @@ describe('buildRadarReplayTimeline', () => {
     expect(sampler.sample(188)).toEqual(seeked);
     expect(seeked.activeLayer).toBe('lower');
     expect(seeked.players[0].lifeState).toBe('alive');
+    expect(seeked.players[0].color).toBe(DAK_TEAM_COLORS.teamA);
+    expect(seeked.players[0].hasDefuseKit).toBe(true);
+    expect(seeked.players[0].flashed).toBe(true);
     expect(sampler.sample(900).players[0].lifeState).toBe('dead');
     expect(sampler.sample(900).sourceTimeMs).toBe(250);
   });
 
-  it('preserves concurrent projectiles, inferno points and explicit event ticks', () => {
+  it('preserves projectile throwerIndex/color, real effectDurationSeconds, inferno points, and sample-time showGrenades', () => {
     const roundWithEvents = {
       ...oldReplay.rounds[0],
       players: [{ ...oldReplay.rounds[0].players[0], playerIndex: 7 }],
       grenades: [
         { ...molotov, throwerIndex: 7, grenadeId: 'fire', firePoints: [position] },
+        {
+          ...molotov,
+          grenade: 'smoke',
+          throwerIndex: 7,
+          grenadeId: 'smoke-early',
+          effectTick: 648,
+          destroyTick: 648 + 64 * 10, // early disperse after 10s
+        },
         { ...molotov, grenade: 'flashbang', effectTick: 647 },
       ],
       projectiles: [0, 1].map((offset) => ({
         grenade: 'smoke',
+        throwerIndex: offset === 0 ? 7 : null,
         startTick: 640,
         x: [position.x + offset, position.x + 10 + offset],
         y: [position.y, position.y],
@@ -103,38 +148,123 @@ describe('buildRadarReplayTimeline', () => {
       shots: [{ tick: 646, playerSteamId64: 'player', weapon: 'ak47' }],
       damages: [{ tick: 649, victimSteamId64: 'player', attackerSteamId64: null, healthDamage: 25 }],
     };
-    const replay = workspaceReplaySchema.parse({ ...oldReplay, matchId: 'match', rounds: [roundWithEvents] });
+    const replay = workspaceReplaySchema.parse({
+      ...oldReplay,
+      matchId: 'match',
+      rounds: [roundWithEvents],
+    });
     const round = replay.rounds[0];
     const timeline = buildRadarReplayTimeline({ replay, round, map, playerNumbers });
-    const [first, second, inferno] = timeline.samples[1].payload.grenades;
+    const [first, second, inferno, smoke] = timeline.samples[1].payload.grenades;
     expect(first.sourceEntityId).not.toBe(second.sourceEntityId);
+    expect(first.ownerSourceId).toBe('player');
+    expect(first.color).toBe(DAK_TEAM_COLORS.teamA);
+    expect(second.ownerSourceId).toBeNull();
+    expect(second.color).toBeNull();
     expect(inferno).toMatchObject({
       kind: 'inferno',
       ownerSourceId: 'player',
+      color: DAK_TEAM_COLORS.teamA,
       flames: [{ sourceFlameId: 'fx:3:fire:648:molotov:f0', position: { z: 0 } }],
+    });
+    expect(smoke).toMatchObject({
+      kind: 'smoke',
+      effectDurationSeconds: 10,
+      color: DAK_TEAM_COLORS.teamA,
     });
     expect(timeline.events).toMatchObject([
       { type: 'shot', atMs: 93.75, boundary: 'match:r3', sourcePlayerId: 'player', weapon: 'ak47' },
       { type: 'grenade-detonate', atMs: 109.375, kind: 'flashbang' },
       { type: 'damage', atMs: 140.625, sourcePlayerId: 'player', amount: 25 },
     ]);
+
     const sampler = new ReplaySampler(timeline);
     expect(sampler.sample(90).players[0].shootingAlpha).toBe(0);
-    expect(sampler.sample(150).players[0]).toMatchObject({ shootingAlpha: 1 });
-    expect(sampler.sample(150).players[0].damageAlpha).toBeGreaterThan(0);
+    const at150 = sampler.sample(150, { grenadeTrailMode: 'full-history', showGrenades: true });
+    expect(at150.players[0]).toMatchObject({ shootingAlpha: 1 });
+    expect(at150.players[0].damageAlpha).toBeGreaterThan(0);
+    expect(at150.grenades.length).toBeGreaterThan(0);
 
-    const hidden = buildRadarReplayTimeline({ replay, round, map, playerNumbers, layers: { grenades: false } });
-    expect(hidden.samples.every((sample) => sample.payload.grenades.length === 0)).toBe(true);
-    expect(hidden.events?.map((event) => event.type)).toEqual(['shot', 'damage']);
+    // Toggling showGrenades at sample time hides grenades without rebuilding timeline/sampler
+    const hidden = sampler.sample(150, { showGrenades: false });
+    expect(hidden.grenades).toEqual([]);
+    expect(hidden.exits).toEqual([]);
   });
 
-  it('defaults legacy fields and keeps a seek between real sample ticks', () => {
+  it('deterministically evaluates C4 exploded/exploding stateSinceMs across forward and backward seeks', () => {
+    const roundWithBomb = {
+      ...oldReplay.rounds[0],
+      frameCount: 2,
+      bomb: {
+        plantTick: 640,
+        x: position.x,
+        y: position.y,
+        z: 0,
+        defuseTick: null,
+        explodeTick: 648, // 125ms
+      },
+    };
+    const replay = workspaceReplaySchema.parse({ ...oldReplay, rounds: [roundWithBomb] });
+    const timeline = buildRadarReplayTimeline({
+      replay,
+      round: replay.rounds[0],
+      map,
+      playerNumbers,
+    });
+    const sampler = new ReplaySampler(timeline);
+
+    const planted = sampler.sample(50);
+    expect(planted.bomb?.state).toBe('planted');
+
+    const exploding = sampler.sample(500);
+    expect(exploding.bomb?.state).toBe('exploded');
+    expect(exploding.bomb?.exploding).toBe(true);
+
+    const extinguished = sampler.sample(2500);
+    expect(extinguished.bomb?.state).toBe('exploded');
+    expect(extinguished.bomb?.exploding).toBe(false);
+
+    // Seeking backward restores exploding state identically
+    expect(sampler.sample(500)).toEqual(exploding);
+  });
+
+  it('converges dual-floor mapInfo to single-floor when lowerUrl is omitted', () => {
+    const mapDef = getMapDefinition('de_nuke')!;
+    const binding = createUrlRadarAssetBinding({
+      mapInfo: createRadarMapInfo(mapDef),
+      defaultUrl: '/nuke.png',
+    });
+    expect(binding.mapInfo.requiredFloors).toEqual(['default']);
+    expect(binding.mapInfo.layers).toEqual(['single']);
+
     const replay = workspaceReplaySchema.parse(oldReplay);
+    const timeline = buildRadarReplayTimeline({
+      replay,
+      round: replay.rounds[0],
+      map,
+      mapInfo: binding.mapInfo,
+      playerNumbers,
+    });
+    expect(timeline.mapInfo?.requiredFloors).toEqual(['default']);
+    expect(timeline.mapInfo?.layers).toEqual(['single']);
+  });
+
+  it('defaults legacy fields (including projectile.throwerIndex) and keeps a seek between real sample ticks', () => {
+    const replay = workspaceReplaySchema.parse({
+      ...oldReplay,
+      rounds: [
+        {
+          ...oldReplay.rounds[0],
+          projectiles: [{ grenade: 'smoke', startTick: 640, x: [position.x], y: [position.y] }],
+        },
+      ],
+    });
     const round = replay.rounds[0];
     expect(replay.matchId).toBeUndefined();
     expect(round.shots).toEqual([]);
     expect(round.damages).toEqual([]);
     expect(round.grenades[0]).toMatchObject({ grenadeId: null, throwerIndex: null, firePoints: [] });
+    expect(round.projectiles[0].throwerIndex).toBeNull();
     const state = normalizeReplayViewState(replay, map, null);
     expect(state?.tick).toBe(643);
     expect(normalizeReplayViewState(replay, map, { ...state!, tick: 650 })?.tick).toBe(650);

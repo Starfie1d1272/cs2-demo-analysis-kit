@@ -3,6 +3,7 @@ import type { MapView, WorkspaceReplay, WorkspaceReplayRound } from '@cs2dak/pre
 import {
   createRadarMapInfo,
   type RadarBomb,
+  type RadarMapInfo,
   type RadarPoint,
   type RadarReplayEvent,
   type RadarReplaySample,
@@ -10,6 +11,11 @@ import {
   type RadarUtility,
 } from '@cs2-toolkit/radar';
 import { classifyMapLayer, worldToNormalized } from '@cs2-toolkit/game-data';
+
+export const DAK_TEAM_COLORS = {
+  teamA: '#ff7a21',
+  teamB: '#49b6ff',
+} as const;
 
 export function tickToTimeMs(tick: number, startTick: number, tickrate: number): number {
   return ((tick - startTick) / tickrate) * 1000;
@@ -29,26 +35,25 @@ interface TimelineInput {
   replay: WorkspaceReplay;
   round: WorkspaceReplayRound;
   map: Pick<MapView, 'name'>;
+  mapInfo?: RadarMapInfo;
   playerNumbers: Readonly<Record<string, string>>;
   activeLayer?: 'default' | 'lower';
-  layers?: { grenades: boolean };
 }
 
 export function buildRadarReplayTimeline({
   replay,
   round,
   map,
+  mapInfo: explicitMapInfo,
   playerNumbers,
   activeLayer = 'default',
-  layers,
 }: TimelineInput): RadarReplayTimeline {
   const mapDef = getMapDefinition(map.name);
   if (!mapDef) return { mapId: map.name, samples: [] };
 
-  const mapInfo = createRadarMapInfo(mapDef);
+  const mapInfo = explicitMapInfo ?? createRadarMapInfo(mapDef);
   const tickrate = replayTickrate(replay.tickrate);
   const boundary = `${replay.matchId ?? map.name}:r${round.roundNumber}`;
-  const showGrenades = layers?.grenades !== false;
   const sampleGapMs = Math.ceil((round.tickStep / tickrate) * 1000 * 1.5);
   const atMs = (tick: number) => tickToTimeMs(tick, round.startTick, tickrate);
   const point = (x: number, y: number, z: number): RadarPoint => {
@@ -61,7 +66,14 @@ export function buildRadarReplayTimeline({
     };
   };
   const steamIdByIndex = new Map(
-    round.players.map((player) => [player.playerIndex, player.steamId64]),
+    round.players
+      .filter((player) => player.playerIndex != null)
+      .map((player) => [player.playerIndex!, player.steamId64]),
+  );
+  const teamColorByIndex = new Map(
+    round.players
+      .filter((player) => player.playerIndex != null)
+      .map((player) => [player.playerIndex!, DAK_TEAM_COLORS[player.teamKey]]),
   );
 
   const events: RadarReplayEvent[] = [
@@ -81,47 +93,55 @@ export function buildRadarReplayTimeline({
       boundary,
     })),
   ];
+
   const effects: { startTick: number; endTick: number; utility: RadarUtility }[] = [];
-  if (showGrenades) {
-    round.grenades.forEach((row, index) => {
-      const position = point(row.effectX, row.effectY, row.effectZ ?? 0);
-      if (row.grenade === 'hegrenade' || row.grenade === 'flashbang') {
-        events.push({
-          type: 'grenade-detonate',
-          sourceEntityId: `det:${round.roundNumber}:${index}:${row.effectTick}`,
-          kind: row.grenade,
-          position,
-          atMs: atMs(row.effectTick),
-          boundary,
-        });
-        return;
-      }
-      const sourceEntityId = `fx:${round.roundNumber}:${row.grenadeId ?? index}:${row.effectTick}:${row.grenade}`;
-      const kind =
-        row.grenade === 'molotov' || row.grenade === 'incendiary' ? 'inferno' : row.grenade;
-      effects.push({
-        startTick: row.effectTick,
-        endTick: row.destroyTick ?? row.effectTick + EFFECT_SECONDS[row.grenade] * tickrate,
-        utility: {
-          sourceEntityId,
-          kind,
-          phase: 'effect',
-          ownerSourceId:
-            row.throwerIndex == null ? null : (steamIdByIndex.get(row.throwerIndex) ?? null),
-          position,
-          lifetimeSeconds: null,
-          effectTimeSeconds: null,
-          flames:
-            kind === 'inferno'
-              ? (row.firePoints ?? []).map(({ x, y, z }, index) => ({
-                  sourceFlameId: `${sourceEntityId}:f${index}`,
-                  position: point(x, y, z),
-                }))
-              : [],
-        },
+  round.grenades.forEach((row, index) => {
+    const position = point(row.effectX, row.effectY, row.effectZ ?? 0);
+    if (row.grenade === 'hegrenade' || row.grenade === 'flashbang') {
+      events.push({
+        type: 'grenade-detonate',
+        sourceEntityId: `det:${round.roundNumber}:${index}:${row.effectTick}`,
+        kind: row.grenade,
+        position,
+        atMs: atMs(row.effectTick),
+        boundary,
       });
+      return;
+    }
+    const sourceEntityId = `fx:${round.roundNumber}:${row.grenadeId ?? index}:${row.effectTick}:${row.grenade}`;
+    const kind =
+      row.grenade === 'molotov' || row.grenade === 'incendiary' ? 'inferno' : row.grenade;
+    const effectDurationSeconds =
+      row.destroyTick != null && row.destroyTick > row.effectTick
+        ? (row.destroyTick - row.effectTick) / tickrate
+        : EFFECT_SECONDS[row.grenade];
+    const ownerSourceId =
+      row.throwerIndex == null ? null : (steamIdByIndex.get(row.throwerIndex) ?? null);
+    const color =
+      row.throwerIndex == null ? null : (teamColorByIndex.get(row.throwerIndex) ?? null);
+    effects.push({
+      startTick: row.effectTick,
+      endTick: row.destroyTick ?? row.effectTick + EFFECT_SECONDS[row.grenade] * tickrate,
+      utility: {
+        sourceEntityId,
+        kind,
+        phase: 'effect',
+        ownerSourceId,
+        color,
+        position,
+        lifetimeSeconds: null,
+        effectTimeSeconds: null,
+        effectDurationSeconds,
+        flames:
+          kind === 'inferno'
+            ? (row.firePoints ?? []).map(({ x, y, z }, flameIdx) => ({
+                sourceFlameId: `${sourceEntityId}:f${flameIdx}`,
+                position: point(x, y, z),
+              }))
+            : [],
+      },
     });
-  }
+  });
   events.sort((a, b) => a.atMs - b.atMs);
 
   const samples: RadarReplaySample[] = Array.from({ length: round.frameCount }, (_, index) => {
@@ -143,8 +163,11 @@ export function buildRadarReplayTimeline({
           position,
           facing: { x: Math.cos(rad), y: -Math.sin(rad) },
           label: playerNumbers[player.steamId64] ?? '',
+          color: DAK_TEAM_COLORS[player.teamKey],
+          hasDefuseKit: frame.hasDefuseKit,
           health: frame.hp,
-          flashAmount: frame.flashed ? 180 : 0,
+          flashed: frame.flashed,
+          flashRemainingSeconds: frame.flashRemainingSeconds,
         },
       ];
     });
@@ -156,37 +179,53 @@ export function buildRadarReplayTimeline({
           : plant.explodeTick != null && tick >= plant.explodeTick
             ? 'exploded'
             : 'planted';
-      bomb = { state, position: point(plant.x, plant.y, plant.z ?? 0) };
+      const stateSinceTick =
+        state === 'defused'
+          ? plant.defuseTick!
+          : state === 'exploded'
+            ? plant.explodeTick!
+            : plant.plantTick;
+      bomb = {
+        state,
+        stateSinceMs: atMs(stateSinceTick),
+        position: point(plant.x, plant.y, plant.z ?? 0),
+      };
     } else {
       const drop = round.groundBombs?.find((row) => tick >= row.startTick && tick <= row.endTick);
-      if (drop) bomb = { state: 'dropped', position: point(drop.x, drop.y, drop.z ?? 0) };
+      if (drop) {
+        bomb = {
+          state: 'dropped',
+          stateSinceMs: atMs(drop.startTick),
+          position: point(drop.x, drop.y, drop.z ?? 0),
+        };
+      }
     }
 
     const grenades: RadarUtility[] = [];
-    if (showGrenades) {
-      round.projectiles.forEach((projectile, index) => {
-        const frame = Math.floor((tick - projectile.startTick) / round.tickStep);
-        const x = projectile.x[frame];
-        const y = projectile.y[frame];
-        if (x == null || y == null) return;
-        grenades.push({
-          sourceEntityId: `proj:${round.roundNumber}:${index}:${projectile.startTick}:${projectile.grenade}`,
-          kind: projectile.grenade === 'incendiary' ? 'incgrenade' : projectile.grenade,
-          phase: 'projectile',
-          ownerSourceId: null,
-          position: point(x, y, projectile.z?.[frame] ?? 0),
-          lifetimeSeconds: (tick - projectile.startTick) / tickrate,
-          effectTimeSeconds: null,
-          flames: [],
-        });
+    round.projectiles.forEach((projectile, projIndex) => {
+      const frame = Math.floor((tick - projectile.startTick) / round.tickStep);
+      const x = projectile.x[frame];
+      const y = projectile.y[frame];
+      if (x == null || y == null) return;
+      const throwerIndex = projectile.throwerIndex ?? null;
+      grenades.push({
+        sourceEntityId: `proj:${round.roundNumber}:${projIndex}:${projectile.startTick}:${projectile.grenade}`,
+        kind: projectile.grenade === 'incendiary' ? 'incgrenade' : projectile.grenade,
+        phase: 'projectile',
+        ownerSourceId: throwerIndex == null ? null : (steamIdByIndex.get(throwerIndex) ?? null),
+        color: throwerIndex == null ? null : (teamColorByIndex.get(throwerIndex) ?? null),
+        position: point(x, y, projectile.z?.[frame] ?? 0),
+        lifetimeSeconds: (tick - projectile.startTick) / tickrate,
+        effectTimeSeconds: null,
+        flames: [],
       });
-      for (const effect of effects) {
-        if (tick >= effect.startTick && tick <= effect.endTick) {
-          grenades.push({
-            ...effect.utility,
-            effectTimeSeconds: (tick - effect.startTick) / tickrate,
-          });
-        }
+    });
+    for (const effect of effects) {
+      if (tick >= effect.startTick && tick <= effect.endTick) {
+        grenades.push({
+          ...effect.utility,
+          effectTimeSeconds: (tick - effect.startTick) / tickrate,
+        });
       }
     }
     return {
