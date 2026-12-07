@@ -1070,14 +1070,12 @@
   grid-template-columns: 52px 44px minmax(0, 1fr);
 }
 
-.dak-round-detail,
-.dak-replay-meta {
+.dak-round-detail {
   display: grid;
   gap: 12px;
 }
 
-.dak-fact-grid,
-.dak-replay-meta {
+.dak-fact-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -1091,50 +1089,7 @@
   overflow: hidden;
   border: 1px solid var(--dak-border);
   border-radius: 4px;
-  background:
-    linear-gradient(rgba(238, 243, 248, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(238, 243, 248, 0.04) 1px, transparent 1px),
-    radial-gradient(circle at 50% 50%, rgba(73, 182, 255, 0.08), transparent 48%),
-    #07090d;
-  background-size: 100% 100%;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-
-.dak-replay-token {
-  position: absolute;
-  width: 26px;
-  height: 26px;
-  transform: translate(-50%, -50%);
-  display: grid;
-  place-items: center;
-  border: 2px solid rgba(238, 243, 248, 0.8);
-  border-radius: 999px;
-  color: #fff;
-  font-size: 9px;
-  font-weight: 900;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.38);
-}
-
-.dak-replay-token-teamA {
-  background: var(--dak-accent);
-}
-
-.dak-replay-token-teamB {
-  background: var(--dak-accent-b);
-}
-
-.dak-replay-token i {
-  position: absolute;
-  right: -8px;
-  bottom: -7px;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: var(--dak-ok);
-  color: #08100b;
-  font-size: 9px;
-  font-style: normal;
-  text-transform: uppercase;
+  background: var(--dak-bg);
 }
 
 .dak-tab:hover,
@@ -1310,20 +1265,6 @@
   grid-area: roster-right;
 }
 
-.dak-replay-stage-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  color: var(--dak-fg-mid);
-  font-family: var(--dak-mono);
-  font-size: 12px;
-}
-
-.dak-replay-stage-head span {
-  color: var(--dak-fg);
-  font-weight: 800;
-}
 
 .dak-playback {
   display: grid;
@@ -1407,18 +1348,18 @@
 /* v0.2：走位轨迹与击杀连线图层 */
 .dak-replay-playertrace {
   fill: none;
-  stroke-width: 0.35;
+  stroke-width: 3.5;
   stroke-linejoin: round;
   opacity: 0.55;
 }
 
-.dak-replay-playertrace-teamA { stroke: var(--dak-team-a, #4db8ff); }
-.dak-replay-playertrace-teamB { stroke: var(--dak-team-b, #ff7a21); }
+.dak-replay-playertrace-teamA { stroke: var(--dak-accent, #ff7a21); }
+.dak-replay-playertrace-teamB { stroke: var(--dak-accent-b, #49b6ff); }
 
 .dak-replay-killline {
   stroke: rgba(255, 92, 92, 0.85);
-  stroke-width: 0.3;
-  stroke-dasharray: 1.4 0.9;
+  stroke-width: 3;
+  stroke-dasharray: 14 9;
 }
 
 .dak-replay-killline-victim {
@@ -1450,50 +1391,6 @@
   background: rgba(73, 182, 255, 0.13);
 }
 
-.dak-replay-meta {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(70px, 1fr));
-  gap: 6px;
-}
-
-.dak-replay-gridlines {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(rgba(238, 243, 248, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(238, 243, 248, 0.05) 1px, transparent 1px);
-  background-size: 48px 48px;
-}
-
-.dak-replay-token {
-  transition: left 80ms linear, top 80ms linear, opacity 120ms ease;
-}
-
-.dak-replay-token::after {
-  content: "";
-  position: absolute;
-  top: -6px;
-  left: 50%;
-  width: 2px;
-  height: 7px;
-  background: rgba(238, 243, 248, 0.9);
-  transform: translateX(-50%);
-}
-
-.dak-replay-token-dead {
-  opacity: 0.28;
-  filter: grayscale(1);
-}
-
-/* 双层地图：另一层的选手以幽灵态显示，可感知存在但不干扰当前层阅读 */
-.dak-replay-token-offlevel {
-  opacity: 0.22;
-  filter: grayscale(0.65);
-}
-
-.dak-replay-token-flashed {
-  box-shadow: 0 0 0 3px rgba(255, 198, 77, 0.45), 0 8px 18px rgba(0, 0, 0, 0.38);
-}
 
 .dak-frame-player-list {
   display: grid;
@@ -1978,178 +1875,21 @@
   }
 }
 
-/* ── 2D 回放：道具效果 / C4 ───────────────────────────────── */
-
-.dak-replay-fx {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.dak-replay-fx-smoke {
-  background: radial-gradient(circle, rgba(214, 222, 230, 0.55) 0%, rgba(214, 222, 230, 0.35) 65%, transparent 100%);
-  border: 1px solid rgba(214, 222, 230, 0.42);
-  box-shadow: inset 0 0 0 1px rgba(9, 11, 15, 0.42), 0 0 12px rgba(214, 222, 230, 0.18);
-}
-
-.dak-replay-fx-smoke.dak-replay-fx-ct {
-  border-color: color-mix(in srgb, var(--dak-accent-b) 72%, white 12%);
-  box-shadow: inset 0 0 0 1px rgba(9, 11, 15, 0.45), 0 0 14px rgba(73, 182, 255, 0.34);
-}
-
-.dak-replay-fx-smoke.dak-replay-fx-t {
-  border-color: color-mix(in srgb, var(--dak-accent) 76%, white 10%);
-  box-shadow: inset 0 0 0 1px rgba(9, 11, 15, 0.45), 0 0 14px rgba(255, 122, 33, 0.34);
-}
-
-.dak-replay-fx-fire {
-  background: radial-gradient(circle, rgba(255, 138, 61, 0.7) 0%, rgba(255, 84, 38, 0.4) 60%, transparent 100%);
-  animation: dak-fx-flicker 0.5s ease-in-out infinite alternate;
-}
-
-.dak-replay-fx-he {
-  background: radial-gradient(circle, rgba(255, 233, 178, 0.9) 0%, rgba(255, 95, 110, 0.5) 55%, transparent 100%);
-  animation: dak-fx-burst 0.7s ease-out forwards;
-}
-
-.dak-replay-fx-flash {
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(255, 246, 200, 0.4) 60%, transparent 100%);
-  animation: dak-fx-burst 0.7s ease-out forwards;
-}
-
-.dak-replay-fx-countdown {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 9px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: rgba(28, 34, 40, 0.85);
-  text-shadow: 0 0 3px rgba(255, 255, 255, 0.7);
-}
-
-.dak-replay-fx-decoy {
-  background: radial-gradient(circle, rgba(111, 125, 138, 0.6) 0%, transparent 100%);
-}
-
-@keyframes dak-fx-flicker {
-  from { opacity: 0.75; }
-  to { opacity: 1; }
-}
-
-@keyframes dak-fx-burst {
-  from { opacity: 1; scale: 0.4; }
-  to { opacity: 0; scale: 1.15; }
-}
-
-.dak-replay-projectile {
-  position: absolute;
-  width: 7px;
-  height: 7px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  border: 1px solid #0b0e10;
-  background: #eef3f8;
-  pointer-events: none;
-}
-
-.dak-replay-projectile-flashbang { background: #ffd84d; }
-.dak-replay-projectile-smoke { background: #9aa6b2; }
-.dak-replay-projectile-molotov,
-.dak-replay-projectile-incendiary { background: #ff8a3d; }
-.dak-replay-projectile-hegrenade { background: #ff5f6e; }
-.dak-replay-projectile-decoy { background: #6f7d8a; }
-
-/* 道具飞行尾迹：随播放逐帧延伸，颜色与落点标记一致 */
+.dak-replay-canvas,
 .dak-replay-trajectories {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+.dak-replay-trajectories {
   pointer-events: none;
 }
 
-.dak-replay-trail {
-  fill: none;
-  stroke: #eef3f8;
-  stroke-width: 1.5px;
-  vector-effect: non-scaling-stroke;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.65;
-  stroke-dasharray: 1.6 1.2;
-}
-
-.dak-replay-trail-flashbang { stroke: #ffd84d; }
-.dak-replay-trail-smoke { stroke: #9aa6b2; }
-.dak-replay-trail-molotov,
-.dak-replay-trail-incendiary { stroke: #ff8a3d; }
-.dak-replay-trail-hegrenade { stroke: #ff5f6e; }
-.dak-replay-trail-decoy { stroke: #6f7d8a; }
-
-.dak-replay-bomb {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  padding: 1px 5px;
-  border-radius: 3px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #0b0e10;
-  background: var(--dak-warn, #f5a623);
-  border: 1px solid #0b0e10;
-  pointer-events: none;
-}
-
-.dak-replay-bomb-armed { animation: dak-bomb-pulse 1s ease-in-out infinite; }
-.dak-replay-bomb-defused { background: var(--dak-ok, #38c87d); animation: none; }
-.dak-replay-bomb-exploding { animation: dak-fx-burst 1.2s ease-out forwards; }
-.dak-replay-bomb-exploded { opacity: 0.35; }
-.dak-replay-bomb-dropped {
-  background: rgba(245, 166, 35, 0.55);
-  border: 1px dashed #f5a623;
-  animation: dak-bomb-blink 1.2s ease-in-out infinite;
-  font-size: 9px;
-  padding: 1px 5px;
-}
-
-/* 地面掉落的拆弹器：蓝色虚线，与橙色 C4 区分。 */
-.dak-replay-defuser {
-  position: absolute;
-  transform: translate(-50%, -50%);
-  border-radius: 3px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #0b0e10;
-  pointer-events: none;
-}
-
-.dak-replay-defuser-dropped {
-  background: rgba(77, 184, 255, 0.55);
-  border: 1px dashed #4db8ff;
-  animation: dak-bomb-blink 1.2s ease-in-out infinite;
-  padding: 1px 5px;
-}
-
-@keyframes dak-bomb-blink {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 0.9; }
-}
-
-@keyframes dak-bomb-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(245, 166, 35, 0.7); }
-  50% { box-shadow: 0 0 0 7px rgba(245, 166, 35, 0); }
-}
-
-.dak-replay-token .dak-replay-c4-tag {
-  background: var(--dak-warn, #f5a623);
-  color: #0b0e10;
+.dak-replay-stage-status {
+  position: relative;
+  text-align: center;
 }
 
 /* ── 原语（EmptyState / MetricInfo / EvidenceLink） ───────────────── */

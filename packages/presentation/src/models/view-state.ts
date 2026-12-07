@@ -1,5 +1,6 @@
 import { getMapCalibration, hasLowerLevel } from '@cs2dak/maps/calibration';
 import type { MapView } from './summary.js';
+import { replayEndTick } from '../replay-clock.js';
 import type { WorkspaceReplay } from './workspace.js';
 
 export interface TableSortState {
@@ -67,20 +68,15 @@ export function normalizeReplayViewState(
   );
   if (!replay.available || !rounds.length) return null;
   const round = rounds.find((r) => r.roundNumber === state?.roundNumber) ?? rounds[0]!;
-  const end = round.targetEndTick ?? round.officialEndTick;
-  const last = Math.max(
-    round.frameCount - 1,
-    end != null && Number.isFinite(end) ? Math.round((end - round.startTick) / round.tickStep) : 0,
-  );
+  const endTick = replayEndTick(round);
   const tick =
     state?.roundNumber === round.roundNumber && Number.isFinite(state.tick)
       ? state.tick
       : round.freezeEndTick;
-  const index = Math.max(0, Math.min(last, Math.round((tick - round.startTick) / round.tickStep)));
   const calibration = getMapCalibration(map.name);
   return {
     roundNumber: round.roundNumber,
-    tick: round.startTick + index * round.tickStep,
+    tick: Math.max(round.startTick, Math.min(endTick, Math.round(tick))),
     playing: state?.playing === true,
     speed: state && ([0.5, 1, 2, 4] as number[]).includes(state.speed) ? state.speed : 1,
     layers: {

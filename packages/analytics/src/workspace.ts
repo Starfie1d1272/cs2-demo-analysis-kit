@@ -13,6 +13,8 @@ import {
   type WorkspaceReplayFrame,
   type WorkspaceReplayLoadout,
   type WorkspaceReplayRound,
+  type WorkspaceReplayShotEvent,
+  type WorkspaceReplayDamageEvent,
   type WorkspaceSpatialPoint,
 } from '@cs2dak/presentation';
 import { decodeDelta } from '@cs2dak/contract';
@@ -861,6 +863,24 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
     };
   }
 
+  const matchId = `${pkg.match.mapName}:${pkg.manifest.demo.hash ?? pkg.manifest.demo.sourceFileName ?? 'match'}`;
+  const shotStream = pkg.shots;
+  const shotsByRound = new Map<number, WorkspaceReplayShotEvent[]>();
+  for (const track of shotStream?.tracks ?? []) {
+    const playerSteamId64 = pkg.players[track.playerIndex]?.steamId64;
+    if (!playerSteamId64) continue;
+    const shots = shotsByRound.get(track.roundNumber) ?? [];
+    decodeDelta(track.tick).forEach((tick, index) => {
+      if (!Number.isInteger(tick) || tick <= 0) return;
+      shots.push({
+        tick,
+        playerSteamId64,
+        weapon: shotStream?.weaponDict[track.weapon[index]] ?? null,
+      });
+    });
+    shotsByRound.set(track.roundNumber, shots);
+  }
+  const damagesByRound = groupBy(pkg.damages, (damage) => damage.roundNumber);
   const { tradeKills } = deriveKillTrades(pkg);
   const killsByRound = groupBy(pkg.kills, (k) => k.roundNumber);
   const grenadesByRound = groupBy(pkg.grenades, (g) => g.roundNumber);
@@ -899,8 +919,29 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
       officialEndTick,
       targetEndTick,
       kills: buildRoundKills(pkg, killsByRound.get(roundRow.roundNumber) ?? [], tradeKills),
+      shots: shotsByRound.get(roundRow.roundNumber) ?? [],
+      damages: (damagesByRound.get(roundRow.roundNumber) ?? []).flatMap(
+        (damage): WorkspaceReplayDamageEvent[] => {
+          const victimSteamId64 = pkg.players[damage.victimIndex]?.steamId64;
+          if (!victimSteamId64 || damage.healthDamage <= 0) return [];
+          return [
+            {
+              tick: damage.tick,
+              victimSteamId64,
+              attackerSteamId64:
+                damage.attackerIndex == null
+                  ? null
+                  : (pkg.players[damage.attackerIndex]?.steamId64 ?? null),
+              healthDamage: damage.healthDamage,
+            },
+          ];
+        },
+      ),
       grenades: (grenadesByRound.get(roundRow.roundNumber) ?? []).map((row) => ({
         grenade: row.grenade,
+        grenadeId: row.grenadeId != null ? String(row.grenadeId) : null,
+        throwerIndex: row.throwerIndex ?? null,
+        firePoints: (row.firePoints ?? []).map(({ x, y, z }) => ({ x, y, z })),
         throwerSide: sideForTeam(pkg.players[row.throwerIndex]?.teamKey),
         throwTick: row.throwTick,
         effectTick: row.effectTick,
@@ -915,6 +956,7 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
       // v3 起 x/y/z 为差分编码（首元素绝对值 + 后续 delta），前缀和解码后 × coordScale 还原游戏单位
       projectiles: (roundRow.projectiles ?? []).map((proj) => ({
         grenade: proj.grenade,
+        throwerIndex: proj.throwerIndex ?? null,
         startTick: proj.startTick,
         x: decodeDelta(proj.x).map((v) => v * (replay.meta.coordScale || 1)),
         y: decodeDelta(proj.y).map((v) => v * (replay.meta.coordScale || 1)),
@@ -972,6 +1014,7 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
           frames.push(frame);
         }
         return {
+          playerIndex: player.playerIndex,
           steamId64: replayPlayer?.steamId64 ?? String(player.playerIndex),
           name: replayPlayer?.name ?? `Player ${player.playerIndex}`,
           teamKey: replayPlayer?.teamKey ?? 'teamA',
@@ -985,6 +1028,7 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
 
   return {
     available: true,
+    matchId,
     sampleRate: replay.meta.sampleRate,
     tickrate: replay.meta.tickrate,
     rounds,

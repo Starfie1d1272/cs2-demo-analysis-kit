@@ -1,3 +1,4 @@
+import { useStudioMapAssets } from '../../lib/radar-assets';
 import { patternEvidenceSortColumns } from '../../lib/pattern-evidence-sort';
 import { AnalysisExportButtons } from '../../components/AnalysisExportButtons';
 import { buildPatternsAnalysisResult } from '../../lib/analysis-export-patterns';
@@ -412,6 +413,7 @@ function CoachReplayStage({
     entryId
       ? loaded.model
       : null;
+  const replayAssets = useStudioMapAssets(model?.map.view.name);
   const [replay, setReplay] = useState<{
     source: string;
     matchId: string;
@@ -501,6 +503,8 @@ function CoachReplayStage({
           <ReplayViewer
             replay={model.replay}
             map={model.map.view}
+            assetProvider={replayAssets.provider}
+            verifiedAssets={replayAssets.verifiedAssets}
             state={replay.state}
             onStateChange={(state) => {
               if (!state || !source) return;

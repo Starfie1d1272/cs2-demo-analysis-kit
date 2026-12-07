@@ -4,33 +4,64 @@ import type {
   WorkspaceReplay,
   WorkspaceReplayFrame,
   WorkspaceReplayLoadout,
-  WorkspaceReplayRound,
 } from '@cs2dak/presentation';
 import { displayWeaponName } from '@cs2dak/presentation/weapons';
-import { deriveReplayClock } from '@cs2dak/presentation/replay-clock';
+import { deriveReplayClock, replayEndTick } from '@cs2dak/presentation/replay-clock';
+import { getMapDefinition } from '@cs2dak/maps/calibration';
 import {
-  getMapCalibration,
-  worldToRadar,
-  hasLowerLevel,
-  levelAt,
-  type MapLevel,
-} from '@cs2dak/maps/calibration';
+  createRadarMapInfo,
+  createUrlRadarAssetBinding,
+  ReplaySampler,
+  type RadarAssetProvider,
+  type RadarDiagnostic,
+  type RadarMapInfo,
+  type RadarStatus,
+  type RadarThemeInput,
+  type RadarVerifiedMapAssets,
+} from '@cs2-toolkit/radar';
+import {
+  classifyMapLayer,
+  radarCanvasPoint,
+  radarPointInsideViewport,
+  resolveRadarCanvasPlacement,
+  worldToNormalized,
+} from '@cs2-toolkit/radar/geometry';
+import { RadarView } from '@cs2-toolkit/radar/react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useReplayPlaybackClock } from '../replay/replay-playback-clock';
+import {
+  buildRadarReplayTimeline,
+  replayTickrate,
+  selectActiveGroundDefusers,
+} from '../replay/timeline-adapter';
 import { KillFeed } from './KillFeed';
 import { Panel } from './Panel';
 
-function replayFrameIndexAtTick(round: WorkspaceReplayRound, tick: number): number {
-  const targetEndTick = round.targetEndTick ?? round.officialEndTick;
-  const endIndex =
-    targetEndTick != null
-      ? Math.max(
-          round.frameCount - 1,
-          Math.round((targetEndTick - round.startTick) / round.tickStep),
-        )
-      : Math.max(round.frameCount - 1, 0);
-  const index = Math.round((tick - round.startTick) / round.tickStep);
-  return Math.max(0, Math.min(endIndex, index));
+export const DAK_REPLAY_THEME: RadarThemeInput = {
+  layout: 'clean',
+  siteBadges: true,
+  artwork: {
+    activeFloorAlpha: 0.86,
+    inactiveFloorAlpha: 0.86,
+    unknownFloorAlpha: 0.86,
+  },
+  presentation: {
+    playerScale: 0.72,
+    entityFloorEmphasis: 'equal',
+    defuseKitStyle: 'text',
+    smokeTimerStyle: 'seconds',
+    bombStyle: 'badge',
+    projectileOutline: 'subtle',
+  },
+};
+
+function radarStatusMessage(status: RadarStatus, diagnostic: RadarDiagnostic | null) {
+  if (status === 'recovering') return '正在恢复 WebGL 2 雷达…';
+  if (status !== 'unavailable') return null;
+  if (diagnostic?.code.startsWith('webgl-')) return 'WebGL 2 雷达不可用。';
+  if (diagnostic?.code === 'map-calibration-mismatch') return '雷达素材与地图校准不匹配。';
+  return '雷达地图资源不可用。';
 }
 
 export interface ReplayViewerProps {
@@ -38,12 +69,26 @@ export interface ReplayViewerProps {
   map: MapView;
   state: ReplayViewState | null;
   onStateChange: (next: ReplayViewState | null) => void;
+  assetProvider?: RadarAssetProvider | null;
+  verifiedAssets?: RadarVerifiedMapAssets | null;
 }
 
-export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewerProps) {
-  const normalized = normalizeReplayViewState(replay, map, state);
-  const latest = useRef({ state: normalized, onStateChange });
-  latest.current = { state: normalized, onStateChange };
+export function ReplayViewer({
+  replay,
+  map,
+  state,
+  onStateChange,
+  assetProvider,
+  verifiedAssets,
+}: ReplayViewerProps) {
+  const [status, setStatus] = useState<RadarStatus>('loading');
+  const [diagnostic, setDiagnostic] = useState<RadarDiagnostic | null>(null);
+  const hostAssets = assetProvider && verifiedAssets ? verifiedAssets : null;
+  const lowerRadarImageUrl = hostAssets
+    ? (hostAssets.floors.lower?.url ?? null)
+    : map.lowerRadarImageUrl;
+  const viewMap = { ...map, lowerRadarImageUrl };
+  const normalized = normalizeReplayViewState(replay, viewMap, state);
   useEffect(() => {
     if (JSON.stringify(state) !== JSON.stringify(normalized)) onStateChange(normalized);
   }, [
@@ -58,52 +103,21 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
     normalized?.level,
     onStateChange,
   ]);
-  const calibration = getMapCalibration(map.name);
-  const dualLevel = !!(calibration && hasLowerLevel(calibration) && map.lowerRadarImageUrl);
-  const levelOf = (z: number): MapLevel => (calibration ? levelAt(z, calibration) : 'upper');
+  const mapDef = useMemo(() => getMapDefinition(map.name), [map.name]);
+  const baseMapInfo = useMemo(() => (mapDef ? createRadarMapInfo(mapDef) : null), [mapDef]);
   const round = replay.rounds.find((row) => row.roundNumber === normalized?.roundNumber);
   const playing = normalized?.playing ?? false;
   const speed = normalized?.speed ?? 1;
   const layers = normalized?.layers ?? { trace: false, killLines: true, grenades: true };
-  const level = normalized?.level ?? 'upper';
-  const frameIndex = round && normalized ? replayFrameIndexAtTick(round, normalized.tick) : 0;
-  const lastDataFrameIndex = round ? Math.max(round.frameCount - 1, 0) : 0;
-  const targetEndFrameIndex = round
-    ? replayFrameIndexAtTick(
-        round,
-        round.targetEndTick ??
-          round.officialEndTick ??
-          round.startTick + lastDataFrameIndex * round.tickStep,
-      )
-    : 0;
+  const tickrate = replayTickrate(replay.tickrate);
   const update = (patch: Partial<ReplayViewState>) => {
     if (normalized)
-      onStateChange(normalizeReplayViewState(replay, map, { ...normalized, ...patch }));
+      onStateChange(normalizeReplayViewState(replay, viewMap, { ...normalized, ...patch }));
   };
   const setRoundNumber = (roundNumber: number) => {
     const next = replay.rounds.find((row) => row.roundNumber === roundNumber);
     if (next) update({ roundNumber, tick: next.freezeEndTick, playing: false });
   };
-  useEffect(() => {
-    if (!playing || !round || targetEndFrameIndex <= 0) return;
-    let active = true;
-    const timer = window.setInterval(
-      () => {
-        const current = latest.current.state;
-        if (!active || !current || !current.playing || current.roundNumber !== round.roundNumber)
-          return;
-        const endTick = round.startTick + targetEndFrameIndex * round.tickStep;
-        const tick = Math.min(endTick, current.tick + round.tickStep);
-        latest.current.onStateChange({ ...current, tick, playing: tick < endTick });
-      },
-      Math.max(35, 1000 / ((replay.sampleRate ?? 8) * speed)),
-    );
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [playing, round, replay, targetEndFrameIndex, speed]);
-
   // Stable per-player numbers: teamA → 1-5, teamB → 6-0.
   // Computed from round.players order so the mapping is consistent across frames.
   const playerNumbers = useMemo(() => {
@@ -122,7 +136,59 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
     return result;
   }, [round]);
 
-  const endTick = round ? round.startTick + targetEndFrameIndex * round.tickStep : 0;
+  const urlBinding = useMemo(
+    () =>
+      !hostAssets && baseMapInfo && map.radarImageUrl
+        ? createUrlRadarAssetBinding({
+            mapInfo: baseMapInfo,
+            defaultUrl: map.radarImageUrl,
+            lowerUrl: lowerRadarImageUrl,
+          })
+        : null,
+    [hostAssets, baseMapInfo, map.radarImageUrl, lowerRadarImageUrl],
+  );
+  const effectiveMapInfo = useMemo<RadarMapInfo | null>(() => {
+    if (hostAssets && baseMapInfo) {
+      if (baseMapInfo.requiredFloors.includes('lower') && !hostAssets.floors.lower) {
+        return { ...baseMapInfo, requiredFloors: ['default'], layers: ['single'] };
+      }
+      return baseMapInfo;
+    }
+    return urlBinding?.mapInfo ?? baseMapInfo;
+  }, [hostAssets, baseMapInfo, urlBinding]);
+  const effectiveProvider = hostAssets ? assetProvider : urlBinding?.provider;
+  const effectiveVerifiedAssets = hostAssets ?? urlBinding?.verifiedAssets;
+
+  const timeline = useMemo(
+    () =>
+      round
+        ? buildRadarReplayTimeline({
+            replay,
+            round,
+            map: { name: map.name },
+            mapInfo: effectiveMapInfo ?? undefined,
+            playerNumbers,
+          })
+        : null,
+    [round, replay, map.name, effectiveMapInfo, playerNumbers],
+  );
+  const sampler = useMemo(() => (timeline ? new ReplaySampler(timeline) : null), [timeline]);
+  const sampleOptions = useMemo(
+    () => ({
+      showGrenades: layers.grenades,
+      grenadeTrailMode: 'full-history' as const,
+    }),
+    [layers.grenades],
+  );
+  const { renderSource, seek } = useReplayPlaybackClock(
+    round,
+    tickrate,
+    sampler,
+    normalized,
+    onStateChange,
+    sampleOptions,
+  );
+  const endTick = round ? replayEndTick(round) : 0;
 
   // 2D 时间轴锚点：首杀 / 每次击杀 / 下包拆包（freeze end = 起点本身）
   const anchors = useMemo(() => {
@@ -143,9 +209,11 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
     return list.filter((a) => a.tick >= round.startTick && a.tick <= endTick);
   }, [round, endTick]);
   const seekTick = (tick: number) => {
-    update({ tick, playing: false });
+    if (!round) return;
+    const nextTick = Math.max(round.startTick, Math.min(endTick, tick));
+    seek(nextTick);
+    update({ tick: nextTick, playing: false });
   };
-  // 帧数据访问用 dataFrameIndex（clamp 到实际录制范围），让超出部分冻结在最后帧
 
   if (!replay.available || !round) {
     return (
@@ -155,26 +223,49 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
     );
   }
 
-  const currentFrameIndex = Math.min(frameIndex, targetEndFrameIndex);
-  // 数据帧 clamp：超出实际录制帧数时冻结在最后一帧
-  const dataFrameIndex = Math.min(currentFrameIndex, lastDataFrameIndex);
-  const currentTick = round.startTick + currentFrameIndex * round.tickStep;
-  const replayClock = deriveReplayClock(round, currentTick, replay.tickrate ?? 64);
+  const currentTick = normalized?.tick ?? round.startTick;
+  const dataFrameIndex = Math.min(
+    Math.floor((currentTick - round.startTick) / round.tickStep),
+    round.frameCount - 1,
+  );
+  const replayClock = deriveReplayClock(round, currentTick, tickrate);
+  const currentPlayers = round.players.flatMap((player) => {
+    const frame = player.frames[dataFrameIndex];
+    return frame ? [{ player, frame }] : [];
+  });
+  const stepTicks = Math.max(1, Math.round(tickrate / 2));
+  const statusMessage = radarStatusMessage(status, diagnostic);
 
-  const currentPlayers = round.players
-    .map((player) => ({
-      player,
-      frame:
-        player.frames[dataFrameIndex] ??
-        player.frames.find((frame) => frame.alive) ??
-        player.frames[0],
-    }))
-    .filter(
-      (
-        row,
-      ): row is { player: WorkspaceReplayRound['players'][number]; frame: WorkspaceReplayFrame } =>
-        Boolean(row.frame),
+  const multiLayer = (effectiveMapInfo?.layers.length ?? 0) > 1;
+  const projectWorldPoint = (x: number, y: number, z: number) => {
+    if (!effectiveMapInfo || !mapDef) return null;
+    const normalizedPoint = worldToNormalized({ x, y }, effectiveMapInfo.calibration);
+    if (
+      normalizedPoint.x < 0 ||
+      normalizedPoint.x > 1 ||
+      normalizedPoint.y < 0 ||
+      normalizedPoint.y > 1
+    ) {
+      return null;
+    }
+    const layer = multiLayer ? classifyMapLayer(z, mapDef.calibration) : 'single';
+    const placement = resolveRadarCanvasPlacement(
+      effectiveMapInfo.mapId,
+      layer,
+      'clean',
+      undefined,
+      effectiveMapInfo.calibrationSha256,
     );
+    if (placement !== null && !radarPointInsideViewport(normalizedPoint, placement.viewport)) {
+      return null;
+    }
+    return {
+      layer,
+      ...radarCanvasPoint(normalizedPoint, placement?.viewport ?? null, placement?.rect ?? null),
+    };
+  };
+  const activeGroundDefusers = selectActiveGroundDefusers(round, currentTick);
+
   const selectedRoundIndex = Math.max(
     0,
     replay.rounds.findIndex((row) => row.roundNumber === round.roundNumber),
@@ -307,12 +398,7 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
           <button
             className="dak-icon-button"
             type="button"
-            onClick={() =>
-              seekTick(
-                currentTick -
-                  round.tickStep * Math.max(1, Math.round((replay.sampleRate ?? 8) / 2)),
-              )
-            }
+            onClick={() => seekTick(currentTick - stepTicks)}
             aria-label="后退"
           >
             <ChevronLeft size={17} />
@@ -335,23 +421,17 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
             <input
               className="dak-scrubber"
               type="range"
-              min={0}
-              max={targetEndFrameIndex}
-              value={currentFrameIndex}
-              onChange={(event) =>
-                seekTick(round.startTick + Number(event.target.value) * round.tickStep)
-              }
+              min={round.startTick}
+              max={endTick}
+              value={currentTick}
+              aria-label="回放进度"
+              onChange={(event) => seekTick(Number(event.target.value))}
             />
           </div>
           <button
             className="dak-icon-button"
             type="button"
-            onClick={() =>
-              seekTick(
-                currentTick +
-                  round.tickStep * Math.max(1, Math.round((replay.sampleRate ?? 8) / 2)),
-              )
-            }
+            onClick={() => seekTick(currentTick + stepTicks)}
             aria-label="前进"
           >
             <ChevronRight size={17} />
@@ -366,7 +446,7 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
             <span>R{round.roundNumber}</span>
             <span>Tick {currentTick}</span>
             <span>
-              帧 {currentFrameIndex + 1}/{round.frameCount}
+              帧 {dataFrameIndex + 1}/{round.frameCount}
             </span>
             <span>{replay.sampleRate ?? 0} Hz</span>
             {map.assetStatus === 'Reference' && (
@@ -396,24 +476,6 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
               </button>
             ))}
           </div>
-          {dualLevel && (
-            <div
-              className="dak-speed-group dak-speed-group-compact"
-              role="group"
-              aria-label="地图层级"
-            >
-              {(['upper', 'lower'] as const).map((nextLevel) => (
-                <button
-                  key={nextLevel}
-                  type="button"
-                  className={level === nextLevel ? 'dak-speed dak-speed-active' : 'dak-speed'}
-                  onClick={() => update({ level: nextLevel })}
-                >
-                  {nextLevel === 'upper' ? '上层' : '下层'}
-                </button>
-              ))}
-            </div>
-          )}
           <div
             className="dak-speed-group dak-speed-group-compact"
             role="group"
@@ -436,75 +498,88 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
         <div className="dak-roster-board">{renderRosterTeam(rosterTeams[0])}</div>
       </aside>
       <section className="dak-replay-stage-panel" aria-label={`R${round.roundNumber} 2D 回放`}>
-        <div
-          className="dak-replay-stage"
-          style={(() => {
-            const url = dualLevel && level === 'lower' ? map.lowerRadarImageUrl : map.radarImageUrl;
-            return url ? { backgroundImage: `url(${url})` } : undefined;
-          })()}
-        >
-          <div className="dak-replay-gridlines" aria-hidden="true" />
-          <KillFeed kills={round.kills} currentTick={currentTick} tickrate={replay.tickrate} />
-          {!calibration && (
-            <p className="dak-muted" role="status">
-              地图校准不可用（{map.name}），空间位置图层已隐藏。
+        <div className="dak-replay-stage">
+          <RadarView
+            className="dak-replay-canvas"
+            ariaLabel={`R${round.roundNumber} 雷达`}
+            source={renderSource}
+            assetProvider={effectiveProvider}
+            verifiedAssets={effectiveVerifiedAssets}
+            theme={DAK_REPLAY_THEME}
+            paused={!playing}
+            onStatusChange={setStatus}
+            onDiagnostic={setDiagnostic}
+          />
+          {statusMessage && (
+            <p
+              className="dak-muted dak-replay-stage-status"
+              role="status"
+              title={diagnostic?.message}
+            >
+              {statusMessage}
             </p>
           )}
-          {calibration && (
-            <>
-              {layers.trace && (
-                <svg
-                  className="dak-replay-trajectories"
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  {currentPlayers.map(({ player, frame }) => {
-                    if (!frame.alive) return null;
-                    if (dualLevel && levelOf(frame.z) !== level) return null;
-                    // 最近 ~10 秒的走位轨迹（8 Hz × 80 帧）；clamp 到实际录制范围
-                    const traceFrames = player.frames
-                      .slice(Math.max(0, dataFrameIndex - 80), dataFrameIndex + 1)
-                      .filter((f) => f.alive);
-                    if (traceFrames.length < 2) return null;
-                    const points = traceFrames
-                      .map((f) => replayPointPercent(f, map))
-                      .filter((pos): pos is { x: number; y: number } => pos !== null)
-                      .map((pos) => `${pos.x},${pos.y}`)
-                      .join(' ');
-                    if (!points) return null;
-                    return (
+          <KillFeed kills={round.kills} currentTick={currentTick} tickrate={tickrate} />
+          {status === 'ready' &&
+            effectiveMapInfo &&
+            (layers.trace || layers.killLines || activeGroundDefusers.length > 0) && (
+              <svg className="dak-replay-trajectories" viewBox="0 0 1000 1000" aria-hidden="true">
+                {layers.trace &&
+                  currentPlayers.flatMap(({ player, frame }) => {
+                    if (!frame.alive) return [];
+                    const segments: string[][] = [];
+                    let currentSegment: string[] = [];
+                    let currentLayer: string | null = null;
+                    const flush = () => {
+                      if (currentSegment.length >= 2) segments.push(currentSegment);
+                      currentSegment = [];
+                      currentLayer = null;
+                    };
+                    for (let i = dataFrameIndex; i >= 0; i -= 1) {
+                      const sample = player.frames[i];
+                      if (
+                        !sample?.alive ||
+                        sample.tick !== round.startTick + i * round.tickStep ||
+                        currentTick - sample.tick > 10 * tickrate
+                      ) {
+                        break;
+                      }
+                      const projected = projectWorldPoint(sample.x, sample.y, sample.z);
+                      if (!projected) {
+                        flush();
+                        continue;
+                      }
+                      if (currentLayer !== null && projected.layer !== currentLayer) {
+                        flush();
+                      }
+                      currentLayer = projected.layer;
+                      currentSegment.push(`${projected.x},${projected.y}`);
+                    }
+                    flush();
+                    return segments.map((points, segIdx) => (
                       <polyline
-                        key={`trace-${player.steamId64}`}
+                        key={`${player.steamId64}-${segIdx}`}
                         className={`dak-replay-playertrace dak-replay-playertrace-${player.teamKey}`}
-                        points={points}
+                        points={points.join(' ')}
                       />
-                    );
+                    ));
                   })}
-                </svg>
-              )}
-              {layers.killLines && (
-                <svg
-                  className="dak-replay-trajectories"
-                  viewBox="0 0 100 100"
-                  preserveAspectRatio="none"
-                  aria-hidden="true"
-                >
-                  {round.kills.map((kill, i) => {
-                    // 击杀后保留 ~3 秒的连线
-                    if (kill.killerX == null || kill.victimX == null) return null;
+                {layers.killLines &&
+                  round.kills.map((kill, i) => {
                     if (
-                      currentTick < kill.tick ||
-                      currentTick > kill.tick + 3 * (replay.tickrate ?? 64)
+                      kill.killerX == null ||
+                      kill.killerY == null ||
+                      kill.victimX == null ||
+                      kill.victimY == null
                     )
                       return null;
-                    if (dualLevel && kill.victimZ != null && levelOf(kill.victimZ) !== level)
+                    if (currentTick < kill.tick || currentTick > kill.tick + 3 * tickrate)
                       return null;
-                    const from = replayPointPercent({ x: kill.killerX, y: kill.killerY ?? 0 }, map);
-                    const to = replayPointPercent({ x: kill.victimX, y: kill.victimY ?? 0 }, map);
+                    const from = projectWorldPoint(kill.killerX, kill.killerY, kill.killerZ ?? 0);
+                    const to = projectWorldPoint(kill.victimX, kill.victimY, kill.victimZ ?? 0);
                     if (!from || !to) return null;
                     return (
-                      <g key={`killline-${i}`}>
+                      <g key={i}>
                         <line
                           className="dak-replay-killline"
                           x1={from.x}
@@ -512,136 +587,42 @@ export function ReplayViewer({ replay, map, state, onStateChange }: ReplayViewer
                           x2={to.x}
                           y2={to.y}
                         />
-                        <circle
-                          className="dak-replay-killline-victim"
-                          cx={to.x}
-                          cy={to.y}
-                          r={0.7}
-                        />
+                        <circle className="dak-replay-killline-victim" cx={to.x} cy={to.y} r={7} />
                       </g>
                     );
                   })}
-                </svg>
-              )}
-              {layers.grenades && (
-                <GrenadeEffectLayer
-                  round={round}
-                  currentTick={currentTick}
-                  tickrate={replay.tickrate ?? 64}
-                  map={map}
-                  level={dualLevel ? level : null}
-                  levelOf={levelOf}
-                />
-              )}
-              <BombMarker
-                bomb={round.bomb}
-                currentTick={currentTick}
-                tickrate={replay.tickrate ?? 64}
-                map={map}
-                offLevel={dualLevel && round.bomb != null && levelOf(round.bomb.z ?? 0) !== level}
-              />
-              {(round.groundBombs ?? []).map((gb, gbIdx) => {
-                if (currentTick < gb.startTick || currentTick > gb.endTick) return null;
-                if (dualLevel && levelOf(gb.z ?? 0) !== level) return null;
-                const gbPos = replayPointPercent(gb, map);
-                if (!gbPos) return null;
-                return (
-                  <span
-                    key={`gb-${gbIdx}`}
-                    className="dak-replay-bomb dak-replay-bomb-dropped"
-                    style={{
-                      left: `${gbPos.x}%`,
-                      top: `${gbPos.y}%`,
-                    }}
-                    title="C4 掉落"
-                    aria-hidden="true"
-                  >
-                    c4
-                  </span>
-                );
-              })}
-              {(round.groundDefusers ?? []).map((gd, gdIdx) => {
-                if (currentTick < gd.startTick || currentTick > gd.endTick) return null;
-                if (dualLevel && levelOf(gd.z ?? 0) !== level) return null;
-                const gdPos = replayPointPercent(gd, map);
-                if (!gdPos) return null;
-                return (
-                  <span
-                    key={`gd-${gdIdx}`}
-                    className="dak-replay-defuser dak-replay-defuser-dropped"
-                    style={{
-                      left: `${gdPos.x}%`,
-                      top: `${gdPos.y}%`,
-                    }}
-                    title="拆弹器掉落"
-                    aria-hidden="true"
-                  >
-                    kit
-                  </span>
-                );
-              })}
-              {currentPlayers.map(({ player, frame }) => {
-                const posStyle = replayFramePosition(frame, map);
-                if (!posStyle) return null;
-                return (
-                  <div
-                    key={player.steamId64}
-                    className={`dak-replay-token dak-replay-token-${player.teamKey}${!frame.alive ? ' dak-replay-token-dead' : ''}${frame.flashed ? ' dak-replay-token-flashed' : ''}${dualLevel && levelOf(frame.z) !== level ? ' dak-replay-token-offlevel' : ''}`}
-                    style={{
-                      ...posStyle,
-                      transform: `translate(-50%, -50%) rotate(${90 - frame.yaw}deg)`,
-                    }}
-                    title={`${playerNumbers[player.steamId64] ?? '?'} ${player.name} · ${frame.hp} HP${frame.hasDefuseKit ? ' · 拆弹器' : ''}${frame.flashed ? ` · 白 ${frame.flashRemainingSeconds.toFixed(1)}s` : ''}`}
-                  >
-                    {frame.alive ? (
-                      <span style={{ transform: `rotate(${frame.yaw - 90}deg)` }}>
-                        {playerNumbers[player.steamId64] ?? '?'}
-                      </span>
-                    ) : (
-                      <svg
-                        className="dak-replay-dead-x"
-                        viewBox="0 0 10 10"
-                        width="14"
-                        height="14"
-                        aria-hidden="true"
-                        style={{ transform: `rotate(${frame.yaw - 90}deg)` }}
+                {activeGroundDefusers.map((gd, gdIdx) => {
+                  const pos = projectWorldPoint(gd.x, gd.y, gd.z ?? 0);
+                  if (!pos) return null;
+                  return (
+                    <g key={`gd-${gdIdx}`} className="dak-replay-ground-defuser">
+                      <rect
+                        x={pos.x - 14}
+                        y={pos.y - 8}
+                        width={28}
+                        height={16}
+                        rx={4}
+                        fill="rgba(14, 165, 233, 0.28)"
+                        stroke="#38bdf8"
+                        strokeWidth={1.6}
+                        strokeDasharray="3 2"
+                      />
+                      <text
+                        x={pos.x}
+                        y={pos.y + 3.5}
+                        textAnchor="middle"
+                        fill="#e0f2fe"
+                        fontSize={10}
+                        fontWeight={800}
+                        fontFamily="Inter, sans-serif"
                       >
-                        <line
-                          x1="1.5"
-                          y1="1.5"
-                          x2="8.5"
-                          y2="8.5"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                        />
-                        <line
-                          x1="8.5"
-                          y1="1.5"
-                          x2="1.5"
-                          y2="8.5"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                        />
-                      </svg>
-                    )}
-                    {frame.hasDefuseKit && (
-                      <i style={{ transform: `rotate(${frame.yaw - 90}deg)` }}>kit</i>
-                    )}
-                    {frame.hasBomb && (
-                      <i
-                        className="dak-replay-c4-tag"
-                        style={{ transform: `rotate(${frame.yaw - 90}deg)` }}
-                      >
-                        c4
-                      </i>
-                    )}
-                  </div>
-                );
-              })}
-            </>
-          )}
+                        kit
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            )}
         </div>
       </section>
       <aside className="dak-replay-roster-panel dak-replay-roster-right">
@@ -718,173 +699,4 @@ function grenadeShortLabel(grenade: WorkspaceReplayLoadout['grenades'][number]):
   if (grenade === 'molotov' || grenade === 'incendiary') return '火';
   if (grenade === 'hegrenade') return '雷';
   return '诱';
-}
-
-function replayPointPercent(
-  frame: { x: number; y: number },
-  map: MapView,
-): { x: number; y: number } | null {
-  const calibration = getMapCalibration(map.name);
-  if (!calibration) return null;
-  const radar = worldToRadar(frame, calibration);
-  if (radar.outOfBounds) return null;
-  return {
-    x: (radar.x / calibration.radarSize) * 100,
-    y: (radar.y / calibration.radarSize) * 100,
-  };
-}
-
-function replayFramePosition(frame: { x: number; y: number }, map: MapView) {
-  const pos = replayPointPercent(frame, map);
-  return pos ? { left: `${pos.x}%`, top: `${pos.y}%` } : null;
-}
-
-/** world 半径 → 相对舞台宽度的百分比；无标定时返回 0。 */
-function replayRadiusPercent(radiusUnits: number, map: MapView): number {
-  const calibration = getMapCalibration(map.name);
-  if (!calibration) return 0;
-  return (radiusUnits / calibration.scale / calibration.radarSize) * 100;
-}
-
-// 效果消失 tick 缺失时的保底时长（秒）；半径为近似游戏单位，只服务视觉示意。
-const GRENADE_EFFECT_DEFAULTS: Record<
-  string,
-  {
-    durationSeconds: number;
-    radiusUnits: number;
-    kind: 'smoke' | 'fire' | 'he' | 'flash' | 'decoy';
-  }
-> = {
-  smoke: { durationSeconds: 20, radiusUnits: 144, kind: 'smoke' },
-  molotov: { durationSeconds: 7, radiusUnits: 120, kind: 'fire' },
-  incendiary: { durationSeconds: 5.5, radiusUnits: 120, kind: 'fire' },
-  hegrenade: { durationSeconds: 0.7, radiusUnits: 90, kind: 'he' },
-  flashbang: { durationSeconds: 0.7, radiusUnits: 70, kind: 'flash' },
-  decoy: { durationSeconds: 15, radiusUnits: 30, kind: 'decoy' },
-};
-
-type ReplayRoundModel = WorkspaceReplayRound;
-
-/** 道具效果（烟/火/爆/闪）+ 飞行轨迹叠加层，按 currentTick 过滤生命周期。
- *  level 非 null 时（双层地图）效果只画在所属层，飞行物按当前帧 z 过滤。 */
-function GrenadeEffectLayer({
-  round,
-  currentTick,
-  tickrate,
-  map,
-  level = null,
-  levelOf,
-}: {
-  round: ReplayRoundModel;
-  currentTick: number;
-  tickrate: number;
-  map: MapView;
-  level?: MapLevel | null;
-  levelOf?: (z: number) => MapLevel;
-}) {
-  return (
-    <>
-      {round.grenades.map((row, index) => {
-        const spec = GRENADE_EFFECT_DEFAULTS[row.grenade];
-        if (!spec) return null;
-        const endTick = row.destroyTick ?? row.effectTick + spec.durationSeconds * tickrate;
-        if (currentTick < row.effectTick || currentTick > endTick) return null;
-        if (level && levelOf && levelOf(row.effectZ ?? 0) !== level) return null;
-        const posStyle = replayFramePosition({ x: row.effectX, y: row.effectY }, map);
-        const sizePercent = replayRadiusPercent(spec.radiusUnits, map) * 2;
-        if (!posStyle || sizePercent <= 0) return null;
-        const countdown =
-          spec.kind === 'smoke' ? Math.max(0, Math.ceil((endTick - currentTick) / tickrate)) : null;
-        return (
-          <span
-            key={`fx-${index}`}
-            className={`dak-replay-fx dak-replay-fx-${spec.kind}${row.throwerSide ? ` dak-replay-fx-${row.throwerSide}` : ''}`}
-            style={{
-              ...posStyle,
-              width: `${sizePercent}%`,
-              height: `${sizePercent}%`,
-            }}
-            aria-hidden="true"
-          >
-            {countdown != null && <span className="dak-replay-fx-countdown">{countdown}</span>}
-          </span>
-        );
-      })}
-      <svg
-        className="dak-replay-trajectories"
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-      >
-        {round.projectiles.map((proj, index) => {
-          const frameIdx = Math.floor((currentTick - proj.startTick) / round.tickStep);
-          if (frameIdx < 0 || frameIdx >= proj.x.length) return null;
-          const points = proj.x
-            .slice(0, frameIdx + 1)
-            .map((x, i) => replayPointPercent({ x, y: proj.y[i] }, map))
-            .filter((pos): pos is { x: number; y: number } => pos !== null)
-            .map((pos) => `${pos.x},${pos.y}`)
-            .join(' ');
-          if (!points) return null;
-          return (
-            <polyline
-              key={`trail-${index}`}
-              className={`dak-replay-trail dak-replay-trail-${proj.grenade}`}
-              points={points}
-            />
-          );
-        })}
-      </svg>
-      {round.projectiles.map((proj, index) => {
-        const frameIdx = Math.floor((currentTick - proj.startTick) / round.tickStep);
-        if (frameIdx < 0 || frameIdx >= proj.x.length) return null;
-        const projZ = proj.z?.[frameIdx];
-        if (level && levelOf && projZ != null && levelOf(projZ) !== level) return null;
-        const projPos = replayFramePosition({ x: proj.x[frameIdx], y: proj.y[frameIdx] }, map);
-        if (!projPos) return null;
-        return (
-          <span
-            key={`proj-${index}`}
-            className={`dak-replay-projectile dak-replay-projectile-${proj.grenade}`}
-            style={projPos}
-            aria-hidden="true"
-          />
-        );
-      })}
-    </>
-  );
-}
-
-/** 下包后的 C4 定点标记：拆除转绿、爆炸先闪后熄。 */
-function BombMarker({
-  bomb,
-  currentTick,
-  tickrate,
-  map,
-  offLevel = false,
-}: {
-  bomb: ReplayRoundModel['bomb'];
-  currentTick: number;
-  tickrate: number;
-  map: MapView;
-  /** 双层地图且 C4 在另一层时隐藏。 */
-  offLevel?: boolean;
-}) {
-  if (!bomb || currentTick < bomb.plantTick || offLevel) return null;
-  const defused = bomb.defuseTick != null && currentTick >= bomb.defuseTick;
-  const exploded = !defused && bomb.explodeTick != null && currentTick >= bomb.explodeTick;
-  const exploding =
-    exploded && bomb.explodeTick != null && currentTick <= bomb.explodeTick + 2 * tickrate;
-  const bombPos = replayFramePosition(bomb, map);
-  if (!bombPos) return null;
-  const state = defused ? 'defused' : exploded ? (exploding ? 'exploding' : 'exploded') : 'armed';
-  return (
-    <span
-      className={`dak-replay-bomb dak-replay-bomb-${state}`}
-      style={bombPos}
-      title={defused ? 'C4 已拆除' : exploded ? 'C4 已爆炸' : 'C4 已安放'}
-    >
-      c4
-    </span>
-  );
 }

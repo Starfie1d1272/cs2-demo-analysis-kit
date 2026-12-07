@@ -504,6 +504,12 @@ importers:
 
   packages/react:
     dependencies:
+      '@cs2-toolkit/game-data':
+        specifier: 0.1.1
+        version: 0.1.1
+      '@cs2-toolkit/radar':
+        specifier: 0.2.1
+        version: 0.2.1(react@19.3.1)
       '@cs2dak/maps':
         specifier: workspace:*
         version: link:../maps
@@ -723,6 +729,15 @@ packages:
   '@cs2-toolkit/game-data@0.1.1':
     resolution: {integrity: sha512-zlTfpA3VWMLpkM+J3hG7EQAqBllkS3RC54VCkP4lGmg2jP/K7MqPKIsMfAeJv9wa1WpezOoAXMRNn8wrXezOhw==}
     engines: {node: '>=24.0.0'}
+
+  '@cs2-toolkit/radar@0.2.1':
+    resolution: {integrity: sha512-5bU196YsPVXQCddykuJxJQ7u4bkuvwBjiTrwmeKjurPW80TawjhPyMGgN11cy89/gXpYsfSnsfe1A4ZQi057hQ==}
+    engines: {node: '>=24.0.0'}
+    peerDependencies:
+      react: '>=18.0.0'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -1899,6 +1914,12 @@ snapshots:
       '@cs2-toolkit/game-data': 0.1.1
 
   '@cs2-toolkit/game-data@0.1.1': {}
+
+  '@cs2-toolkit/radar@0.2.1(react@19.3.1)':
+    dependencies:
+      '@cs2-toolkit/game-data': 0.1.1
+    optionalDependencies:
+      react: 19.3.1
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true
