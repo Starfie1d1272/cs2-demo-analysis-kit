@@ -127,6 +127,7 @@ DAK is the **product-neutral analysis layer**. Products own business logic, iden
 - **CS2 Insight Agent** produces raw `.dem`, exports v3 ZIPs with `cs2df`, then runs `cs2dak analyze` for conversational analysis.
 - **rival-rating** owns the RR/PRISM formulas and calibration; `@cs2dak/rating` compiles the pinned upstream implementation and declarations, while analytics derives signals and pipeline selects the workflow.
 - **cs2-demo-format** owns the v3 ZIP schema; contract compiles the pinned original schema and declarations. Source hashes and licenses are recorded in the published artifacts. The source-only upstream package is a build dependency.
+- **[cs2-toolkit](https://github.com/Starfie1d1272/cs2-toolkit)** provides versioned CS2 game data, official radar assets, and the framework-agnostic WebGL 2 radar renderer (`@cs2-toolkit/game-data`, `@cs2-toolkit/assets`, `@cs2-toolkit/radar`).
 
 ## Documentation
 
