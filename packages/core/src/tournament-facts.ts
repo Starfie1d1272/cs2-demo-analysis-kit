@@ -1,16 +1,18 @@
 /** Product-neutral frozen Tournament projection. Display labels never determine identity. */
 import type { DemoPackage, TeamKey } from '@cs2dak/contract';
+import { collectRoundStats } from '@cs2-toolkit/stats';
 import type {
-  TournamentClutchOpponentCount,
-  TournamentEconomyType,
-  TournamentManAdvantage,
-  TournamentMapFacts,
-  TournamentTeamConversionCount,
-  TournamentTeamMapCount,
-  TournamentPerformanceMapFacts,
-  TournamentPerformancePlayerRoundFact,
+  ClutchOpponentCount,
+  EconomyType,
+  ManAdvantage,
+  ManAdvantageCounts,
+  MapRoundFacts,
+  PerformanceMapFacts,
+  PerformancePlayerRoundFact,
+  RoundFact,
+  RoundStats,
   WinLossCount,
-} from '@cs2dak/tournament';
+} from '@cs2-toolkit/stats';
 import {
   aggregatePlayerRoundPerformanceFacts,
   buildPlayerRoundPerformanceFacts,
@@ -28,6 +30,11 @@ export interface TournamentMapInput {
   matchId: string;
   pkg: DemoPackage;
   performanceFacts?: PlayerRoundPerformanceFacts;
+}
+
+/** Single-map facts plus the canonical single-map round projection. */
+export interface TournamentMapFacts extends MapRoundFacts {
+  roundStats: RoundStats;
 }
 function stableKey(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value === value.trim();
@@ -87,18 +94,12 @@ export interface TournamentSourceFacts extends TournamentIdentity {
     headshot: boolean;
   }>;
   /** Core-owned weapon aggregates; raw kills are retained as event facts. */
-  playerWeapons?: Array<{
-    playerSteamId64: string;
-    weapon: string;
-    kills: number;
-    headshotKills: number;
-  }>;
   rounds: Array<{
     roundNumber: number;
     winnerSide: 't' | 'ct';
     winnerTeamKey: TeamKey;
-    teamAEconomy: string;
-    teamBEconomy: string;
+    teamAEconomy: EconomyType;
+    teamBEconomy: EconomyType;
     teamASide?: 't' | 'ct';
     teamBSide?: 't' | 'ct';
     freezeEndTick?: number;
@@ -108,13 +109,7 @@ export interface TournamentSourceFacts extends TournamentIdentity {
   manState?: PlayerRoundManStateFact[];
 }
 
-const ECONOMY_RANK: Record<string, number> = { eco: 0, semi: 1, force: 2, full: 3 };
-const MAN_ADVANTAGE_KEYS = [
-  '5v4',
-  '4v5',
-  '5v3',
-  '3v5',
-] as const satisfies readonly TournamentManAdvantage[];
+const MAN_ADVANTAGE_KEYS = ['5v4', '4v5', '5v3', '3v5'] as const satisfies readonly ManAdvantage[];
 
 export function extractTournamentSourceFacts(
   input: TournamentMapInput,
@@ -127,7 +122,6 @@ export function extractTournamentSourceFacts(
     suppliedPerformanceFacts ?? input.performanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
   if (suppliedPerformanceFacts ?? input.performanceFacts)
     assertPlayerRoundPerformanceFacts(pkg, performanceFacts);
-  const performanceBySteamId = aggregatePlayerRoundPerformanceFacts(performanceFacts);
   return {
     teamEntityKeys: { ...identity.teamEntityKeys },
     playerEntityKeys: { ...identity.playerEntityKeys },
@@ -148,15 +142,6 @@ export function extractTournamentSourceFacts(
         headshot: kill.headshot,
       }))
       .filter((kill) => kill.victimSteamId64 !== ''),
-    playerWeapons: pkg.players.flatMap(
-      (player) =>
-        performanceBySteamId.get(player.steamId64)?.weapons.map((weapon) => ({
-          playerSteamId64: player.steamId64,
-          weapon: weapon.weapon,
-          kills: weapon.kills,
-          headshotKills: weapon.headshotKills,
-        })) ?? [],
-    ),
     rounds: pkg.rounds.map((roundRow) => ({
       roundNumber: roundRow.roundNumber,
       winnerSide: roundRow.winnerSide,
@@ -176,20 +161,10 @@ function zeroCount(): WinLossCount {
   return { opportunities: 0, wins: 0 };
 }
 
-function zeroTeamMaps(): TournamentTeamMapCount {
-  return { rounds: 0, roundWins: 0, tRounds: 0, tWins: 0, ctRounds: 0, ctWins: 0 };
-}
-
-function zeroTeamConversions(): TournamentTeamConversionCount {
-  return {
-    pistol: zeroCount(),
-    round2: { conversion: zeroCount(), break: zeroCount() },
-    ecoSemiUpset: zeroCount(),
-    manAdvantage: Object.fromEntries(MAN_ADVANTAGE_KEYS.map((key) => [key, zeroCount()])) as Record<
-      TournamentManAdvantage,
-      WinLossCount
-    >,
-  };
+function zeroManAdvantageCounts(): ManAdvantageCounts {
+  return Object.fromEntries(
+    MAN_ADVANTAGE_KEYS.map((key) => [key, zeroCount()]),
+  ) as ManAdvantageCounts;
 }
 
 function addCount(target: WinLossCount, won: boolean): void {
@@ -201,41 +176,11 @@ function otherTeam(teamKey: TeamKey): TeamKey {
   return teamKey === 'teamA' ? 'teamB' : 'teamA';
 }
 
-function roundSides(
-  roundRow: TournamentSourceFacts['rounds'][number],
-): Record<TeamKey, 't' | 'ct'> {
-  if (roundRow.teamASide && roundRow.teamBSide) {
-    return { teamA: roundRow.teamASide, teamB: roundRow.teamBSide };
-  }
-  const tTeam =
-    roundRow.winnerSide === 't' ? roundRow.winnerTeamKey : otherTeam(roundRow.winnerTeamKey);
-  return { teamA: tTeam === 'teamA' ? 't' : 'ct', teamB: tTeam === 'teamB' ? 't' : 'ct' };
-}
-
-function addTeamRound(
-  teamMaps: Record<TeamKey, TournamentTeamMapCount>,
-  row: TournamentSourceFacts['rounds'][number],
-): void {
-  const sides = roundSides(row);
-  for (const teamKey of ['teamA', 'teamB'] as const) {
-    const team = teamMaps[teamKey];
-    team.rounds += 1;
-    if (row.winnerTeamKey === teamKey) team.roundWins += 1;
-    if (sides[teamKey] === 't') {
-      team.tRounds += 1;
-      if (row.winnerTeamKey === teamKey) team.tWins += 1;
-    } else {
-      team.ctRounds += 1;
-      if (row.winnerTeamKey === teamKey) team.ctWins += 1;
-    }
-  }
-}
-
 function collectManAdvantage(
-  teamConversions: Record<TeamKey, TournamentTeamConversionCount>,
   facts: TournamentSourceFacts,
   row: TournamentSourceFacts['rounds'][number],
-): void {
+): Record<TeamKey, ManAdvantageCounts> {
+  const teamCounts = { teamA: zeroManAdvantageCounts(), teamB: zeroManAdvantageCounts() };
   const seen = new Set<string>();
   for (const state of (facts.manState ?? [])
     .filter((candidate) => candidate.roundNumber === row.roundNumber)
@@ -243,143 +188,66 @@ function collectManAdvantage(
     if (state.advantageTeamKey == null) continue;
     const advantageAlive = state.advantageAlive;
     const disadvantageAlive = state.disadvantageAlive;
-    const key = `${advantageAlive}v${disadvantageAlive}` as TournamentManAdvantage;
+    const key = `${advantageAlive}v${disadvantageAlive}` as ManAdvantage;
     if (!MAN_ADVANTAGE_KEYS.includes(key) || seen.has(key)) continue;
     seen.add(key);
     const advantageTeam = state.advantageTeamKey;
     const disadvantageTeam = otherTeam(advantageTeam);
-    addCount(teamConversions[advantageTeam].manAdvantage[key], row.winnerTeamKey === advantageTeam);
-    const disadvantageKey = `${disadvantageAlive}v${advantageAlive}` as TournamentManAdvantage;
-    addCount(
-      teamConversions[disadvantageTeam].manAdvantage[disadvantageKey],
-      row.winnerTeamKey === disadvantageTeam,
-    );
+    addCount(teamCounts[advantageTeam][key], row.winnerTeamKey === advantageTeam);
+    const disadvantageKey = `${disadvantageAlive}v${advantageAlive}` as ManAdvantage;
+    addCount(teamCounts[disadvantageTeam][disadvantageKey], row.winnerTeamKey === disadvantageTeam);
   }
+  return teamCounts;
 }
 
 export function projectTournamentMapFacts(facts: TournamentSourceFacts): TournamentMapFacts {
   assertTournamentIdentity(facts, facts.players);
-  const orderedRounds = [...facts.rounds].sort((a, b) => a.roundNumber - b.roundNumber);
-  const teamEntityKeys = facts.teamEntityKeys;
-  const teamMaps = { teamA: zeroTeamMaps(), teamB: zeroTeamMaps() };
-  const teamConversions = { teamA: zeroTeamConversions(), teamB: zeroTeamConversions() };
-  const pistolSides = { t: zeroCount(), ct: zeroCount() };
-  const economyMatrix = new Map<
-    string,
-    {
-      lowEconomy: TournamentEconomyType;
-      highEconomy: TournamentEconomyType;
-      rounds: number;
-      lowEconomyWins: number;
-    }
-  >();
-
-  for (let index = 0; index < orderedRounds.length; index += 1) {
-    const row = orderedRounds[index]!;
-    addTeamRound(teamMaps, row);
-    const next = orderedRounds[index + 1];
-    const isPistolEconomy = row.teamAEconomy === 'pistol' || row.teamBEconomy === 'pistol';
-    const isPistol = row.roundNumber === 1 || row.roundNumber === 13 || isPistolEconomy;
-    if (isPistolEconomy) {
-      addCount(pistolSides.t, row.winnerSide === 't');
-      addCount(pistolSides.ct, row.winnerSide === 'ct');
-    }
-    if (isPistol) {
-      addCount(teamConversions.teamA.pistol, row.winnerTeamKey === 'teamA');
-      addCount(teamConversions.teamB.pistol, row.winnerTeamKey === 'teamB');
-      if (next) {
-        addCount(
-          teamConversions[row.winnerTeamKey].round2.conversion,
-          next.winnerTeamKey === row.winnerTeamKey,
-        );
-        const loserTeamKey = otherTeam(row.winnerTeamKey);
-        addCount(teamConversions[loserTeamKey].round2.break, next.winnerTeamKey === loserTeamKey);
+  const rounds: RoundFact[] = [...facts.rounds]
+    .sort((a, b) => a.roundNumber - b.roundNumber)
+    .map((row) => ({
+      roundNumber: row.roundNumber,
+      teamAEconomy: row.teamAEconomy,
+      teamBEconomy: row.teamBEconomy,
+      winnerTeamKey: row.winnerTeamKey,
+      winnerSide: row.winnerSide,
+    }));
+  const manAdvantage = { teamA: zeroManAdvantageCounts(), teamB: zeroManAdvantageCounts() };
+  for (const row of facts.rounds) {
+    const roundCounts = collectManAdvantage(facts, row);
+    for (const teamKey of ['teamA', 'teamB'] as const) {
+      for (const key of MAN_ADVANTAGE_KEYS) {
+        manAdvantage[teamKey][key].opportunities += roundCounts[teamKey][key].opportunities;
+        manAdvantage[teamKey][key].wins += roundCounts[teamKey][key].wins;
       }
     }
-
-    const rankA = ECONOMY_RANK[row.teamAEconomy];
-    const rankB = ECONOMY_RANK[row.teamBEconomy];
-    if (rankA != null && rankB != null) {
-      const lowIsA = rankA <= rankB;
-      const lowEconomy = (lowIsA ? row.teamAEconomy : row.teamBEconomy) as TournamentEconomyType;
-      const highEconomy = (lowIsA ? row.teamBEconomy : row.teamAEconomy) as TournamentEconomyType;
-      const key = `${lowEconomy}:${highEconomy}`;
-      const cell = economyMatrix.get(key) ?? {
-        lowEconomy,
-        highEconomy,
-        rounds: 0,
-        lowEconomyWins: 0,
-      };
-      cell.rounds += 1;
-      if (row.winnerTeamKey === (lowIsA ? 'teamA' : 'teamB')) cell.lowEconomyWins += 1;
-      economyMatrix.set(key, cell);
-    }
-
-    const aWeak = row.teamAEconomy === 'eco' || row.teamAEconomy === 'semi';
-    const bWeak = row.teamBEconomy === 'eco' || row.teamBEconomy === 'semi';
-    if (aWeak && row.teamBEconomy === 'full')
-      addCount(teamConversions.teamA.ecoSemiUpset, row.winnerTeamKey === 'teamA');
-    if (bWeak && row.teamAEconomy === 'full')
-      addCount(teamConversions.teamB.ecoSemiUpset, row.winnerTeamKey === 'teamB');
-
-    collectManAdvantage(teamConversions, facts, row);
   }
-
-  const playerTeamKeys = new Map(
-    facts.players.map((player) => [player.steamId64, teamEntityKeys[player.teamKey]]),
-  );
-  const playerWeapons = new Map<
-    string,
-    {
-      playerEntityKey: string;
-      teamEntityKey: string;
-      weapon: string;
-      kills: number;
-      headshotKills: number;
-    }
-  >();
-  for (const weapon of facts.playerWeapons ?? []) {
-    const teamEntityKey = playerTeamKeys.get(weapon.playerSteamId64);
-    if (!teamEntityKey) continue;
-    const key = `${weapon.playerSteamId64}:${weapon.weapon}`;
-    const cell = playerWeapons.get(key) ?? {
-      playerEntityKey: facts.playerEntityKeys[weapon.playerSteamId64]!,
-      teamEntityKey,
-      weapon: weapon.weapon,
-      kills: 0,
-      headshotKills: 0,
-    };
-    cell.kills += weapon.kills;
-    cell.headshotKills += weapon.headshotKills;
-    playerWeapons.set(key, cell);
-  }
-
-  return {
+  const mapFacts: MapRoundFacts = {
     semanticProfile: CORE_SEMANTIC_PROFILE,
     analysisVersion: CORE_ANALYSIS_VERSION,
     mapKey: `legacy-map:${facts.matchId}:${facts.mapName}`,
     matchKey: facts.matchId,
     mapName: facts.mapName,
-    teamEntityKeys,
-    teamMaps,
-    teamConversions,
-    economyMatrix: [...economyMatrix.values()],
-    pistolSides,
-    playerWeapons: [...playerWeapons.values()],
+    teamEntityKeys: facts.teamEntityKeys,
+    rounds,
+    manAdvantage,
+  };
+  return {
+    ...mapFacts,
+    roundStats: collectRoundStats(rounds),
   };
 }
 
-function clutchOpponentCount(value: number): TournamentClutchOpponentCount {
+function clutchOpponentCount(value: number): ClutchOpponentCount {
   if (!Number.isInteger(value) || value < 1 || value > 5)
     throw new Error(`Invalid clutch opponent count ${value}`);
-  return value as TournamentClutchOpponentCount;
+  return value as ClutchOpponentCount;
 }
 
 function mapPlayerRounds(
   pkg: DemoPackage,
   identity: TournamentIdentity,
   performanceFacts: PlayerRoundPerformanceFacts,
-): TournamentPerformancePlayerRoundFact[] {
+): PerformancePlayerRoundFact[] {
   const roundSeq = new Map(pkg.rounds.map((row, index) => [row.roundNumber, index + 1]));
 
   return performanceFacts.playerRounds.map((row) => {
@@ -420,7 +288,7 @@ function mapPlayerRounds(
 export function projectTournamentPerformanceMapFacts(
   input: TournamentMapInput,
   identity: TournamentIdentity,
-): TournamentPerformanceMapFacts {
+): PerformanceMapFacts {
   const { pkg } = input;
   assertTournamentIdentity(identity, pkg.players);
   const performanceFacts = input.performanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
@@ -438,7 +306,7 @@ export function projectTournamentPerformanceMapFacts(
   );
   const rounds = new Map(pkg.rounds.map((row) => [row.roundNumber, row]));
   const roundSeq = new Map(pkg.rounds.map((row, index) => [row.roundNumber, index + 1]));
-  const objectives: TournamentPerformanceMapFacts['objectives'] = pkg.bombs
+  const objectives: PerformanceMapFacts['objectives'] = pkg.bombs
     .filter((bomb) => bomb.type === 'planted' || bomb.type === 'defused')
     .map((bomb) => {
       const player = bomb.actorIndex == null ? null : pkg.players[bomb.actorIndex];

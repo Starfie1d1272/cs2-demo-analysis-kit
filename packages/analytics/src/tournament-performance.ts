@@ -5,12 +5,8 @@ import {
 } from '@cs2dak/core';
 import type { DemoPackage, TeamKey } from '@cs2dak/contract';
 
-import {
-  buildTournamentPerformanceAnalytics,
-  type TournamentEntityLabels,
-  type TournamentPerformanceAnalytics,
-  type TournamentPerformanceMapFacts,
-} from '@cs2dak/tournament';
+import { aggregatePerformanceStats } from '@cs2-toolkit/stats';
+import type { EntityLabels, PerformanceAnalytics, PerformanceMapFacts } from '@cs2-toolkit/stats';
 import type { SeasonInsightsDemo } from './insights.js';
 
 const TEAM_KEYS = ['teamA', 'teamB'] as const satisfies readonly TeamKey[];
@@ -20,7 +16,7 @@ export interface TournamentPerformanceAdapterOptions {
   teamEntityKeys?: Partial<Record<TeamKey, string>>;
   /** Optional consumer-owned player identities keyed by observed Steam64. */
   playerEntityKeys?: Record<string, string>;
-  labels?: TournamentEntityLabels;
+  labels?: EntityLabels;
 }
 
 function teamNameFor(pkg: DemoPackage, teamKey: TeamKey): string {
@@ -41,7 +37,7 @@ function identityFor(
   };
 }
 
-function mergeLabels(target: TournamentEntityLabels, source: TournamentEntityLabels): void {
+function mergeLabels(target: EntityLabels, source: EntityLabels): void {
   for (const kind of ['teams', 'players'] as const) {
     if (!source[kind]) continue;
     const labels = target[kind] ?? (target[kind] = {});
@@ -55,7 +51,7 @@ function mergeLabels(target: TournamentEntityLabels, source: TournamentEntityLab
 function observedLabels(
   input: SeasonInsightsDemo,
   options: TournamentPerformanceAdapterOptions,
-): TournamentEntityLabels {
+): EntityLabels {
   const identity = identityFor(input, options);
   return {
     teams: Object.fromEntries(
@@ -76,20 +72,20 @@ function observedLabels(
 export function extractTournamentPerformanceMapFacts(
   input: SeasonInsightsDemo,
   options: TournamentPerformanceAdapterOptions = {},
-): TournamentPerformanceMapFacts {
+): PerformanceMapFacts {
   return projectTournamentPerformanceMapFacts(input, identityFor(input, options));
 }
 
 export function buildTournamentPerformanceAnalyticsFromDemos(
   demos: SeasonInsightsDemo[],
   options: TournamentPerformanceAdapterOptions = {},
-): TournamentPerformanceAnalytics {
-  const labels: TournamentEntityLabels = {};
+): PerformanceAnalytics {
+  const labels: EntityLabels = {};
   const mapFacts = demos.map((demo) => {
     const facts = extractTournamentPerformanceMapFacts(demo, options);
     mergeLabels(labels, observedLabels(demo, options));
     return facts;
   });
   mergeLabels(labels, options.labels ?? {});
-  return buildTournamentPerformanceAnalytics(mapFacts, { labels });
+  return aggregatePerformanceStats(mapFacts, { labels });
 }

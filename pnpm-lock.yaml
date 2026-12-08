@@ -329,6 +329,9 @@ importers:
 
   packages/analytics:
     dependencies:
+      '@cs2-toolkit/stats':
+        specifier: ^0.1.0
+        version: 0.1.0
       '@cs2dak/cohort':
         specifier: workspace:*
         version: link:../cohort
@@ -350,9 +353,6 @@ importers:
       '@cs2dak/tactics':
         specifier: workspace:*
         version: link:../tactics
-      '@cs2dak/tournament':
-        specifier: workspace:*
-        version: link:../tournament
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -415,12 +415,12 @@ importers:
 
   packages/core:
     dependencies:
+      '@cs2-toolkit/stats':
+        specifier: ^0.1.0
+        version: 0.1.0
       '@cs2dak/contract':
         specifier: workspace:*
         version: link:../contract
-      '@cs2dak/tournament':
-        specifier: workspace:*
-        version: link:../tournament
 
   packages/demo-io:
     dependencies:
@@ -531,6 +531,9 @@ importers:
 
   packages/rivalhub-upload:
     dependencies:
+      '@cs2-toolkit/stats':
+        specifier: ^0.1.0
+        version: 0.1.0
       '@cs2dak/contract':
         specifier: workspace:*
         version: link:../contract
@@ -540,9 +543,6 @@ importers:
       '@cs2dak/demo-io':
         specifier: workspace:*
         version: link:../demo-io
-      '@cs2dak/tournament':
-        specifier: workspace:*
-        version: link:../tournament
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -564,8 +564,6 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
-
-  packages/tournament: {}
 
 packages:
 
@@ -745,6 +743,10 @@ packages:
     peerDependenciesMeta:
       react:
         optional: true
+
+  '@cs2-toolkit/stats@0.1.0':
+    resolution: {integrity: sha512-L+mUzDRHnpSDNc6R4dvnLyVEp5RXQOzUUmwsvGtGOqZCtQ0y5lh7NaC7KoMWaer+Ddg/tRgjTnuZE9NbEPq4Ew==}
+    engines: {node: '>=22.0.0'}
 
   '@esbuild/aix-ppc64@0.28.2':
     resolution: {integrity: sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==}
@@ -1929,6 +1931,8 @@ snapshots:
       '@cs2-toolkit/game-data': 0.1.1
     optionalDependencies:
       react: 19.3.1
+
+  '@cs2-toolkit/stats@0.1.0': {}
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true

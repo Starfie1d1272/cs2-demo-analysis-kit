@@ -36,6 +36,7 @@ import {
 } from '@cs2dak/core';
 import { buildMatchBuyQuality } from './insights.js';
 import { buildDemoViewModel, type DemoViewOptions } from '@cs2dak/presentation';
+import { collectRoundStats } from '@cs2-toolkit/stats';
 
 export function buildMatchWorkspaceFromAnalysis(
   pkg: DemoPackage,
@@ -108,7 +109,7 @@ export function buildMatchWorkspaceFromAnalysis(
       roundSummary: summarizePlayerRoundFacts(factsByPlayer.get(row.steamId64) ?? []),
     })),
     economy: bundle.economy,
-    buyQuality: buildMatchBuyQuality(bundle.economy),
+    buyQuality: buildMatchBuyQuality(bundle.economy, pkg.rounds),
     weapons: buildWorkspaceWeapons(pkg, performanceFacts),
     duels: buildWorkspaceDuels(pkg, bundle),
     map: buildWorkspaceMap(pkg, view.map, bundle.heatmap),
@@ -625,13 +626,20 @@ function momentumBeat(ctx: StoryContext): StoryBeat | null {
 }
 
 function pistolBeat(ctx: StoryContext): StoryBeat | null {
-  const pistols = ctx.bundle.economy.filter(
-    (roundRow) => roundRow.teamAEconomy === 'pistol' || roundRow.teamBEconomy === 'pistol',
+  const stats = collectRoundStats(
+    ctx.pkg.rounds.map((roundRow) => ({
+      roundNumber: roundRow.roundNumber,
+      teamAEconomy: roundRow.teamAEconomy,
+      teamBEconomy: roundRow.teamBEconomy,
+      winnerTeamKey: roundRow.winnerTeamKey,
+      winnerSide: roundRow.winnerSide,
+    })),
   );
-  if (pistols.length === 0) return null;
-  const wins = pistols.filter((roundRow) => roundRow.winnerTeamKey === ctx.winnerKey).length;
+  const pistolRounds = stats.teams.teamA.pistol.opportunities;
+  if (pistolRounds === 0) return null;
+  const wins = stats.teams[ctx.winnerKey].pistol.wins;
   const tail =
-    wins === pistols.length
+    wins === pistolRounds
       ? STORY_COPY.pistol.sweep
       : wins === 0
         ? STORY_COPY.pistol.none
@@ -639,8 +647,8 @@ function pistolBeat(ctx: StoryContext): StoryBeat | null {
   return {
     key: 'pistol',
     available: true,
-    salience: wins === pistols.length ? 0.7 : wins === 0 ? 0.55 : 0.45,
-    text: STORY_COPY.pistol.line(pistols.length, ctx.winner.name, wins, tail),
+    salience: wins === pistolRounds ? 0.7 : wins === 0 ? 0.55 : 0.45,
+    text: STORY_COPY.pistol.line(pistolRounds, ctx.winner.name, wins, tail),
   };
 }
 

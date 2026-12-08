@@ -279,7 +279,7 @@ function aggregateAccountSignals(steamId64: string, rows: RRSignals[]): RRSignal
  * Compatibility projection for the RR/PRISM input contract. This is not the
  * transparent tournament-performance owner: RRIndicators is a legacy
  * compatibility projection and also carries rating-only fields. Transparent
- * cross-match metrics belong in @cs2dak/tournament.
+ * cross-match metrics belong in @cs2-toolkit/stats.
  */
 function aggregateRatingIndicators(steamId64: string, rows: RRIndicators[]): RRIndicators {
   const totalRounds = Math.max(

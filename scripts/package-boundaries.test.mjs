@@ -20,15 +20,13 @@ test('forbidden edges include type, re-export, require and dynamic imports', () 
     "type X = import('@cs2dak/react').X;",
   ]) assert.throws(() => check('core', code, ['@cs2dak/presentation', '@cs2dak/react', '@cs2dak/cohort']), /forbidden edge/);
 });
-test('canonical adapter permits DTO edge but no Core runtime Tournament dependency', () => {
-  check('core', "import type { X } from '@cs2dak/tournament';", ['@cs2dak/tournament']);
-  check('core', "import { type X } from '@cs2dak/tournament';", ['@cs2dak/tournament']);
-  assert.throws(() => check('core', "import { X } from '@cs2dak/tournament';", ['@cs2dak/tournament']), /DTOs only/);
+test('Core can adapt and collect frozen Stats facts', () => {
+  check('core', "import type { MapRoundFacts, RoundFact, ManAdvantageCounts, PerformanceMapFacts, RatioSample } from '@cs2-toolkit/stats';", ['@cs2-toolkit/stats']);
+  check('core', "import { collectRoundStats } from '@cs2-toolkit/stats';", ['@cs2-toolkit/stats']);
 });
 test('consumer declaration does not permit undeclared deps or cross-package source paths', () => {
   assert.throws(() => check('react', "import { X } from '@cs2dak/maps/calibration';"), /undeclared dependency/);
   assert.throws(() => check('maps', "import { X } from '../../core/src/index.js';"), /cross-package relative import/);
-  assert.throws(() => check('tournament', "import type { X } from '@cs2dak/contract';", ['@cs2dak/contract']), /forbidden edge/);
   assert.throws(() => check('react', "import { x } from 'node:fs';"), /Node dependency forbidden/);
 });
 test('syntax inventory ignores comments/strings and rejects computed dependency escapes', () => {
@@ -36,7 +34,7 @@ test('syntax inventory ignores comments/strings and rejects computed dependency 
   assert.throws(() => imports('const x = import(packageName);'), /nonliteral module dependency/);
 });
 
-test('manifest-only reverse edges and Tournament runtime deps cannot bypass source graph', () => {
+test('manifest-only reverse edges cannot bypass source graph', () => {
   const root = mkdtempSync(join(tmpdir(), 'dak-boundary-fixture-'));
   try {
     for (const name of Object.keys(allowedDependencies)) {
@@ -44,7 +42,7 @@ test('manifest-only reverse edges and Tournament runtime deps cannot bypass sour
       mkdirSync(join(directory, 'src'), { recursive: true });
       writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: `@cs2dak/${name}` }));
     }
-    for (const [owner, dependency] of [['core', '@cs2dak/presentation'], ['cohort', '@cs2dak/react'], ['tournament', 'zod'], ['react', '@cs2dak/core']]) {
+    for (const [owner, dependency] of [['core', '@cs2dak/presentation'], ['cohort', '@cs2dak/react'], ['react', '@cs2dak/core']]) {
       const manifest = join(root, 'packages', owner, 'package.json');
       writeFileSync(manifest, JSON.stringify({ dependencies: { [dependency]: '*' } }));
       assert.throws(() => checkBoundaries(root), /forbidden manifest dependency/);

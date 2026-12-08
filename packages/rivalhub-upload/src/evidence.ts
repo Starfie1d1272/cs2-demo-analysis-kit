@@ -13,7 +13,8 @@ import {
   type PlayerPerformanceAggregate,
 } from '@cs2dak/core/evidence';
 import type { DemoPackage, TeamKey } from '@cs2dak/contract';
-import { buildTournamentAnalytics } from '@cs2dak/tournament';
+import { collectRoundStats } from '@cs2-toolkit/stats';
+import type { EconomyType, MapRoundFacts } from '@cs2-toolkit/stats';
 import type { RivalHubRemoteMap, RivalHubRemotePlayer, RivalHubRemoteTeam } from './contract';
 import { resolveRivalHubEventRoster } from './match';
 
@@ -430,6 +431,68 @@ function mappedSteam(
   return player ? (identities.get(player.steamId64)?.steamId64 ?? null) : null;
 }
 
+const ECONOMY_RANK: Partial<Record<EconomyType, number>> = {
+  eco: 0,
+  semi: 1,
+  force: 2,
+  full: 3,
+};
+const EVIDENCE_MAN_ADVANTAGE = ['5v4', '4v5', '5v3', '3v5'] as const;
+
+/** Evidence V1 retains its historical field shape at this serialization boundary. */
+function projectEvidenceV1EconomyCompatibility(facts: MapRoundFacts) {
+  const roundStats = collectRoundStats(facts.rounds);
+  const economyMatrix = new Map<
+    string,
+    { lowEconomy: EconomyType; highEconomy: EconomyType; rounds: number; lowEconomyWins: number }
+  >();
+  for (const row of facts.rounds) {
+    const rankA = ECONOMY_RANK[row.teamAEconomy];
+    const rankB = ECONOMY_RANK[row.teamBEconomy];
+    if (rankA == null || rankB == null) continue;
+    const lowIsA = rankA <= rankB;
+    const lowEconomy = lowIsA ? row.teamAEconomy : row.teamBEconomy;
+    const highEconomy = lowIsA ? row.teamBEconomy : row.teamAEconomy;
+    const key = `${lowEconomy}:${highEconomy}`;
+    const cell = economyMatrix.get(key) ?? {
+      lowEconomy,
+      highEconomy,
+      rounds: 0,
+      lowEconomyWins: 0,
+    };
+    cell.rounds += 1;
+    if (row.winnerTeamKey === (lowIsA ? 'teamA' : 'teamB')) cell.lowEconomyWins += 1;
+    economyMatrix.set(key, cell);
+  }
+  return {
+    economyMatrix: [...economyMatrix.values()].sort(
+      (a, b) =>
+        b.rounds - a.rounds ||
+        a.lowEconomy.localeCompare(b.lowEconomy) ||
+        a.highEconomy.localeCompare(b.highEconomy),
+    ),
+    teams: (['teamA', 'teamB'] as const).map((teamKey) => {
+      const summary = roundStats.teams[teamKey];
+      return {
+        teamKey,
+        pistol: summary.pistol,
+        round2: {
+          conversion: summary.round2.conversion,
+          break: summary.round2.break,
+        },
+        ecoSemiUpset: summary.ecoSemiUpset,
+        manAdvantage: [
+          ...EVIDENCE_MAN_ADVANTAGE.map((advantage) => ({
+            advantage,
+            opportunities: facts.manAdvantage?.[teamKey][advantage].opportunities ?? 0,
+            wins: facts.manAdvantage?.[teamKey][advantage].wins ?? 0,
+          })),
+        ],
+      };
+    }),
+  };
+}
+
 function teamConversions(
   pkg: DemoPackage,
   performanceFacts: ReturnType<typeof buildPlayerRoundPerformanceFacts>,
@@ -448,52 +511,7 @@ function teamConversions(
   const facts = projectTournamentMapFacts(
     extractTournamentSourceFacts({ matchId: target.matchMapId, pkg, performanceFacts }, identity),
   );
-  const analytics = buildTournamentAnalytics([facts]);
-  return {
-    economyMatrix: analytics.economyMatrix
-      .map((row) => ({
-        lowEconomy: row.lowEconomy,
-        highEconomy: row.highEconomy,
-        rounds: row.rounds,
-        lowEconomyWins: row.lowEconomyWins,
-      }))
-      .sort(
-        (a, b) =>
-          b.rounds - a.rounds ||
-          a.lowEconomy.localeCompare(b.lowEconomy) ||
-          a.highEconomy.localeCompare(b.highEconomy),
-      ),
-    teams: (['teamA', 'teamB'] as const).map((teamKey) => {
-      const summary = analytics.teams.find(
-        (row) => row.team.entityKey === identity.teamEntityKeys[teamKey],
-      )!;
-      return {
-        teamKey,
-        pistol: { opportunities: summary.pistol.opportunities, wins: summary.pistol.wins },
-        round2: {
-          conversion: {
-            opportunities: summary.round2.conversion.opportunities,
-            wins: summary.round2.conversion.wins,
-          },
-          break: {
-            opportunities: summary.round2.break.opportunities,
-            wins: summary.round2.break.wins,
-          },
-        },
-        ecoSemiUpset: {
-          opportunities: summary.ecoSemiUpset.opportunities,
-          wins: summary.ecoSemiUpset.wins,
-        },
-        manAdvantage: [
-          ...(['5v4', '4v5', '5v3', '3v5'] as const).map((advantage) => ({
-            advantage,
-            opportunities: summary.manAdvantage[advantage].opportunities,
-            wins: summary.manAdvantage[advantage].wins,
-          })),
-        ],
-      };
-    }),
-  };
+  return projectEvidenceV1EconomyCompatibility(facts);
 }
 
 function projectPlayerMaps(

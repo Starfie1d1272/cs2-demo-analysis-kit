@@ -3,7 +3,7 @@ import { beforeAll, expect, it } from "vitest";
 import type { DemoPackage } from "@cs2dak/contract";
 import { aggregatePlayerRoundPerformanceFacts, buildPlayerRoundPerformanceFacts, extractTournamentSourceFacts, projectTournamentMapFacts } from "@cs2dak/core/evidence";
 import { loadDemoPackageFromZip } from "@cs2dak/demo-io";
-import { buildTournamentAnalytics } from "@cs2dak/tournament";
+import { aggregateMapStats } from "@cs2-toolkit/stats";
 import { buildRivalHubDemoEvidenceV1, fixtureIdentity, fixtureTarget, resolveRivalHubParticipants, normalizeRivalHubDemoPackage } from "./evidence";
 
 let stableFixture: DemoPackage;
@@ -61,7 +61,7 @@ it("keeps stable identity despite identical display names and rejects colliding 
   const identity = { teamEntityKeys: { teamA: target.entryAId, teamB: target.entryBId }, playerEntityKeys: Object.fromEntries([...identities()].map(([id, player]) => [id, player.steamId64])) };
   const first = projectTournamentMapFacts(extractTournamentSourceFacts({ matchId: "map-1", pkg: stableFixture }, identity));
   const second = projectTournamentMapFacts(extractTournamentSourceFacts({ matchId: "map-2", pkg: renamed }, identity));
-  const merged = buildTournamentAnalytics([first, second]);
+  const merged = aggregateMapStats([first, second]);
   expect(merged.teams).toHaveLength(2);
   expect(merged.teams.find(row => row.team.entityKey === target.entryAId))
     .toMatchObject({ mapCount: 2, rounds: stableFixture.rounds.length * 2 });

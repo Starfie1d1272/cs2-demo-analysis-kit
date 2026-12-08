@@ -2,7 +2,7 @@
 
 展示合同与纯展示工具：ViewModel schema、窄 View DTO、标签、格式化、回放时钟、雷达帧合成和报告排版。结果计算由 `@cs2dak/analytics` 和领域包负责。
 
-本包仅依赖 maps 与 Zod。源码、声明和安装依赖不得引入 contract、core、cohort、tournament、analytics、pipeline、rating、format 或 JSZip。
+本包仅依赖 maps 与 Zod。源码、声明和安装依赖不得引入 contract、core、cohort、analytics、pipeline、rating、format 或 JSZip。
 
 ## 已有展示数据
 

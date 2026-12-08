@@ -71,7 +71,7 @@ v3 ZIP 是 Python 与 TypeScript 之间唯一的接缝。输入、事实、评�
 | `@cs2dak/core` | 单场事件归属、事实、QA 与冻结赛事投影。 |
 | `@cs2dak/rating` / `cohort` | RR/PRISM 公式适配与跨场评分聚合。 |
 | `@cs2dak/maps` / `map-assets` | 地图算法与独立地图资产加载。 |
-| `@cs2dak/tactics` / `tournament` | 空间战术分析与身份安全的赛事聚合。 |
+| `@cs2dak/tactics` / `@cs2-toolkit/stats` | 空间战术分析与冻结事实的身份安全跨图统计。 |
 | `@cs2dak/analytics` / `pipeline` | 信号派生、洞察投影与分析流程编排。 |
 | `@cs2dak/presentation` / `react` | 展示模型、格式化与受控 React 组件。 |
 | `@cs2dak/cli` | demo-io 与 pipeline 的私有文件系统适配器。 |

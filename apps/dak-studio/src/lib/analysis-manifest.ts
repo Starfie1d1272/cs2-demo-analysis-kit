@@ -28,6 +28,7 @@ export const FACTS_PRODUCER_VERSIONS = {
   tactical: TACTICAL_FACT_VERSION,
   mapIntelligence: MAP_INTELLIGENCE_FACT_VERSION,
   tournament: CORE_ANALYSIS_VERSION,
+  tournamentStats: '@cs2-toolkit/stats@0.1.0',
   playerInsights: PLAYER_INSIGHT_FACT_VERSION,
 } as const;
 

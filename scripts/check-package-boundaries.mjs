@@ -7,17 +7,16 @@ import { packageImports } from './lib/package-imports.mjs';
 import { bundledDependencies } from './lib/bundled-dependencies.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-// DTO-only Core -> Tournament is intentional: emitted Core declarations need it.
+// Core consumes the public frozen-fact/statistics contract directly.
 export const allowedDependencies = {
   contract: ['zod'],
   maps: ['@cs2-toolkit/game-data'],
   'map-assets': ['@cs2dak/maps'],
-  core: ['@cs2dak/contract', '@cs2dak/tournament'],
+  core: ['@cs2dak/contract', '@cs2-toolkit/stats'],
   rating: ['zod'],
   cohort: ['@cs2dak/rating', 'zod'],
   tactics: ['@cs2dak/contract', '@cs2dak/core', '@cs2dak/maps', '@cs2dak/map-assets', 'zod'],
   'demo-io': ['@cs2dak/contract', '@cs2dak/core', 'jszip'],
-  tournament: [],
   presentation: ['@cs2dak/maps', '@cs2-toolkit/game-data', 'zod'],
   react: [
     '@cs2dak/presentation',
@@ -36,7 +35,7 @@ export const allowedDependencies = {
     '@cs2dak/tactics',
     '@cs2dak/maps',
     '@cs2dak/map-assets',
-    '@cs2dak/tournament',
+    '@cs2-toolkit/stats',
     '@cs2dak/presentation',
     'zod',
   ],
@@ -49,7 +48,6 @@ export const allowedDependencies = {
     '@cs2dak/demo-io',
     '@cs2dak/maps',
     '@cs2dak/map-assets',
-    '@cs2dak/tournament',
     '@cs2dak/analytics',
     '@cs2dak/presentation',
   ],
@@ -57,7 +55,7 @@ export const allowedDependencies = {
     '@cs2dak/contract',
     '@cs2dak/core',
     '@cs2dak/demo-io',
-    '@cs2dak/tournament',
+    '@cs2-toolkit/stats',
     'zod',
   ],
 };
@@ -69,7 +67,6 @@ export const forbiddenUiDependencies = new Set([
   '@cs2dak/contract',
   '@cs2dak/core',
   '@cs2dak/cohort',
-  '@cs2dak/tournament',
   '@cs2dak/analytics',
   '@cs2dak/pipeline',
   '@cs2dak/rivalhub-upload',
@@ -84,7 +81,7 @@ export const forbiddenUiDependencies = new Set([
 
 export const forbiddenFactsDependencies = new Set([
   ...Object.keys(allowedDependencies)
-    .filter((name) => !['core', 'contract', 'tournament'].includes(name))
+    .filter((name) => !['core', 'contract'].includes(name))
     .map((name) => `@cs2dak/${name}`),
   '@rivalhub/rival-rating',
   'cs2-demo-format',
@@ -136,7 +133,7 @@ export function checkImport(
   packagesRoot = join(root, 'packages'),
   paths = path,
 ) {
-  const { specifier, typeOnly } = imported;
+  const { specifier } = imported;
   if (specifier.startsWith('.')) {
     assert.ok(!isTestFile(specifier), `${file}: production import of test module ${specifier}`);
     const target = paths.resolve(paths.dirname(file), specifier);
@@ -161,8 +158,6 @@ export function checkImport(
     `${file}: forbidden edge ${owner} -> ${specifier}`,
   );
   assert.ok(declared.has(dependency), `${file}: undeclared dependency ${dependency}`);
-  if (owner === 'core' && dependency === '@cs2dak/tournament')
-    assert.ok(typeOnly, `${file}: Core may consume Tournament DTOs only`);
 }
 function files(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((e) =>
@@ -194,12 +189,6 @@ export function checkBoundaries(repoRoot = root) {
       );
       declared.add(dependency);
     }
-    if (owner === 'tournament')
-      assert.equal(
-        declared.size,
-        0,
-        'Tournament must retain zero runtime/peer/optional dependencies',
-      );
     for (const file of files(join(directory, 'src')).filter(
       (f) => /\.tsx?$/.test(f) && !isTestFile(f),
     )) {

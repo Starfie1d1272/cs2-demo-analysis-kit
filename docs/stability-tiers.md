@@ -21,10 +21,10 @@ UI 约定：Beta 指标在标题旁标 `Beta`，Experimental 标 `实验`；两�
 - **基础事实**：击杀、助攻、trade、HS、首杀/首死、残局 1vN（来自 v3 事件，确定性派生）。
 - **ADR / KAST / K-D**：fixture 校验，口径冻结。
 - **经济矩阵 / 手枪转化 / eco-semi 翻盘 / Buy Quality 单图事实**：`@cs2dak/core` 经济模块，fixture 覆盖。
-- **Tournament 跨图经济与转化 merge**：当前 canonical performance facts 使用 `dak-stable/3`；
+- **Stats 跨图经济与转化 merge**：当前 canonical performance facts 使用 `dak-stable/3`；
   该 profile 将 offensive kill credit 统一为 enemy-player kill，`dak-stable/2` 与 `/1` 只作为
-  immutable historical artifact 保留，不与 `/3` 静默混合。`@cs2dak/tournament` identity 只认
-  entity key，`rate` 保留原始分子/分母；当前 Evidence producer provenance 为
+  immutable historical artifact 保留，不与 `/3` 静默混合。`@cs2-toolkit/stats` 只按 Core 冻结的
+  stable entity keys 合并，不自行推断身份；`rate` 保留原始分子/分母；当前 Evidence producer provenance 为
   `cs2-demo-analysis-kit/1.0.5`。补枪从同回合事件按六秒窗口重派生，只归属最近一条合格队友死亡，
   修复旧 ZIP 标记的队伤、自杀、跨回合与乱序污染；这是 `/3` 已有补枪语义的修复，不改变
   Evidence 协议或升级 semantic profile。`analysisVersion` 区分修复前后；Studio 的
