@@ -29,11 +29,6 @@ export interface RadarPoint {
 export interface MapSnapshotContext {
   readonly revision?: string | null;
   readonly gameBuild?: string | number | null;
-  /**
-   * When true, callers reading an already-bound `revision` / `gameBuild` do not
-   * silently fall back to `latest` if the requested historical snapshot is unavailable.
-   */
-  readonly strict?: boolean;
 }
 
 export interface ResolvedMapSnapshot {
@@ -98,8 +93,10 @@ function resolveSnapshotArg(
   snapshotOrContext?: GameDataSnapshot | MapSnapshotContext | null,
 ): GameDataSnapshot | null {
   if (isGameDataSnapshot(snapshotOrContext)) return snapshotOrContext;
+  const hasRevision =
+    typeof snapshotOrContext?.revision === 'string' && snapshotOrContext.revision.trim() !== '';
   const resolved = resolveMapSnapshot(snapshotOrContext);
-  if (snapshotOrContext?.strict && !resolved.exact) return null;
+  if (hasRevision && !resolved.exact) return null;
   return resolved.snapshot;
 }
 

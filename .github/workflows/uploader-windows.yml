@@ -61,7 +61,7 @@ jobs:
         env:
           UV_FROZEN: 'true'
         run: bash scripts/package-uploader.sh
-      - name: Frozen empty startup, message response, bridge ready, save dialog and cancel (twice)
+      - name: Frozen empty startup, message response, bridge ready, and normal exit (twice)
         shell: powershell
         run: ./scripts/smoke-uploader-windows.ps1 -Exe "$pwd/python/dist/rivalhub-demo-uploader/rivalhub-demo-uploader.exe" -EvidenceDir "$env:RUNNER_TEMP/uploader-startup-evidence"
       - name: Build upgrade fixture and verify isolated installation

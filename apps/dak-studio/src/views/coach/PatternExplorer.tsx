@@ -413,7 +413,9 @@ function CoachReplayStage({
     entryId
       ? loaded.model
       : null;
-  const replayAssets = useStudioMapAssets(model?.map.view.name);
+  const replayAssets = useStudioMapAssets(model?.map.view.name, {
+    revision: model?.map.view.assetRevision,
+  });
   const [replay, setReplay] = useState<{
     source: string;
     matchId: string;

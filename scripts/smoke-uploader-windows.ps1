@@ -59,7 +59,10 @@ for ($launch = 1; $launch -le 2; $launch++) {
         if (![UploaderMessages]::Responsive($process.MainWindowHandle)) { throw 'Native UI fails WM_NULL response on empty startup' }
         $entry.responding = $true
         $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
-        $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, '导出诊断日志')
+        # Build the Chinese button name from Unicode code points so Windows PowerShell 5.1
+        # never mis-decodes UTF-8 when the script has no BOM.
+        $exportLogsName = -join ([char[]]@(0x5BFC, 0x51FA, 0x8BCA, 0x65AD, 0x65E5, 0x5FD7))
+        $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $exportLogsName)
         $button = $null
         for ($attempt = 0; $attempt -lt 60; $attempt++) {
             if (![UploaderMessages]::Responsive($process.MainWindowHandle)) { throw 'Native UI became unresponsive before bridge ready' }

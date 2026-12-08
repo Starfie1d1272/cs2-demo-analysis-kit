@@ -41,6 +41,8 @@ describe('displayWeaponName', () => {
     expect(displayWeaponName('M9 Bayonet')).toBe('knife');
     expect(displayWeaponName('karambit')).toBe('knife');
     expect(displayWeaponName('custom_unknown_gun')).toBe('custom_unknown_gun');
+    expect(displayWeaponName('7')).toBe('AK-47');
+    expect(displayWeaponName('999999')).toBe('999999');
     expect(displayWeaponName('')).toBe('');
   });
 });

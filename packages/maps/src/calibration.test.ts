@@ -138,10 +138,11 @@ describe('calibration', () => {
     });
     expect(unknownRevKnownBuild.exact).toBe(true);
     expect(unknownRevKnownBuild.revision).toBe(byBuild.revision);
-    // Strict mode refuses silent latest fallback for an unresolved bound revision
-    expect(
-      getMapCalibration('de_nuke', { revision: 'unknown-historical-rev', strict: true }),
-    ).toBeNull();
+    // Explicit bound revision fails closed rather than silently falling back to latest
+    expect(getMapCalibration('de_nuke', { revision: 'unknown-historical-rev' })).toBeNull();
+    expect(getMapDefinition('de_nuke', { revision: 'unknown-historical-rev' })).toBeNull();
+    // Unbound / legacy callers without a revision still use the reference (latest) calibration
+    expect(getMapCalibration('de_nuke', { revision: null })).toBe(MAP_CALIBRATIONS.de_nuke);
     expect(() =>
       resolveMapSnapshot({ revision: byBuild.revision, gameBuild: '99999999' }),
     ).toThrow(SnapshotConflictError);
