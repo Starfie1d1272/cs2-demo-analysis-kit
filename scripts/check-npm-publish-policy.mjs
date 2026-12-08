@@ -20,7 +20,6 @@ const publicPackages = [
   ['@cs2dak/maps', 'packages/maps'],
   ['@cs2dak/presentation', 'packages/presentation'],
   ['@cs2dak/react', 'packages/react'],
-  ['@cs2dak/tournament', 'packages/tournament'],
 ];
 
 const errors = [];

@@ -6,7 +6,11 @@ import {
   assertAnalysisGeneration,
 } from '../lib/queries/query-cache';
 import { AnalysisExportButtons } from '../components/AnalysisExportButtons';
-import { buildEconomyAnalysisResult } from '../lib/analysis-export-economy';
+import {
+  buildEconomyAnalysisResult,
+  economyVsFullRows,
+  type EconomyVsFullRow,
+} from '../lib/analysis-export-economy';
 import type { AnalysisExportSource } from '../lib/analysis-export';
 import { usePageReady } from '../lib/use-page-ready';
 import { STUDIO_TABLE_CLASSES } from '../components/table-styles';
@@ -111,7 +115,7 @@ export function EconomyView({
               capture={() =>
                 buildEconomyAnalysisResult(exportSource, insights, state, {
                   teams: TEAM_DETAIL_COLUMNS,
-                  matrix: ECON_MATRIX_COLUMNS,
+                  economyVsFull: ECONOMY_VS_FULL_COLUMNS,
                   upset: ECO_UPSET_COLUMNS,
                 })
               }
@@ -150,19 +154,18 @@ export function EconomyView({
 }
 
 type TeamEconomySummary = TournamentInsights['teamEconomySummaries'][number];
-type EconMatrixRow = TournamentInsights['economyMatrix'][number];
 type EcoUpsetRow = TournamentInsights['ecoUpsets'][number];
 
-const ECON_MATRIX_COLUMNS: DataTableColumn<EconMatrixRow>[] = [
-  { key: 'low', label: '低经济方', format: (r) => r.lowEconomy },
-  { key: 'high', label: '高经济方', format: (r) => r.highEconomy },
-  { key: 'rounds', label: '样本', numeric: true, format: (r) => r.rounds },
+const ECONOMY_VS_FULL_COLUMNS: DataTableColumn<EconomyVsFullRow>[] = [
+  { key: 'economy', label: '经济类型', format: (r) => r.economy },
+  { key: 'wins', label: '小枪胜场', numeric: true, format: (r) => r.wins },
+  { key: 'opportunities', label: '机会', numeric: true, format: (r) => r.opportunities },
   {
     key: 'rate',
-    label: '低经济方胜率',
+    label: '小枪胜率',
     numeric: true,
-    title: '同档对局对称，不出胜率',
-    format: (r) => formatPercent(r.lowWinRatePercent),
+    title: 'Eco / Semi / Force 对 Full 的胜率',
+    format: (r) => formatPercent(r.winRatePercent),
   },
 ];
 
@@ -184,6 +187,25 @@ function renderPercentCell(percent: number | null, wins: number, total: number) 
     </>
   );
 }
+
+const ECONOMY_VS_FULL_TYPES = ['eco', 'semi', 'force'] as const;
+
+const ECONOMY_VS_FULL_TEAM_COLUMNS: DataTableColumn<TeamEconomySummary>[] =
+  ECONOMY_VS_FULL_TYPES.map((economy) => ({
+    key: `${economy}VsFull`,
+    label: `${economy} vs full`,
+    title: `${economy} 面对 full 的胜率`,
+    numeric: true,
+    sortable: true,
+    sortValue: (team) => team.economyVsFull[economy].winRatePercent,
+    heat: (team) => toneForPercent(team.economyVsFull[economy].winRatePercent),
+    render: (team) =>
+      renderPercentCell(
+        team.economyVsFull[economy].winRatePercent,
+        team.economyVsFull[economy].wins,
+        team.economyVsFull[economy].opportunities,
+      ),
+  }));
 
 const TEAM_DETAIL_COLUMNS: DataTableColumn<TeamEconomySummary>[] = [
   { key: 'team', label: '队伍', format: (t) => t.teamName },
@@ -247,6 +269,7 @@ const TEAM_DETAIL_COLUMNS: DataTableColumn<TeamEconomySummary>[] = [
     render: (t) =>
       renderPercentCell(t.round2.breakRatePercent, t.round2.breakWins, t.round2.breakRounds),
   },
+  ...ECONOMY_VS_FULL_TEAM_COLUMNS,
   ...(
     [
       [5, 4],
@@ -296,18 +319,18 @@ const TEAM_DETAIL_COLUMNS: DataTableColumn<TeamEconomySummary>[] = [
     ];
   }),
   {
-    key: 'upset',
-    label: '小枪翻盘',
+    key: 'ecoSemiUpset',
+    label: 'Eco / 半起翻盘',
     title: 'Eco / 半起面对长枪局的胜率',
     numeric: true,
     sortable: true,
-    sortValue: (t) => t.smallBuyUpset.winRatePercent,
-    heat: (t) => toneForPercent(t.smallBuyUpset.winRatePercent),
+    sortValue: (t) => t.ecoSemiUpset.winRatePercent,
+    heat: (t) => toneForPercent(t.ecoSemiUpset.winRatePercent),
     render: (t) =>
       renderPercentCell(
-        t.smallBuyUpset.winRatePercent,
-        t.smallBuyUpset.wins,
-        t.smallBuyUpset.opportunities,
+        t.ecoSemiUpset.winRatePercent,
+        t.ecoSemiUpset.wins,
+        t.ecoSemiUpset.opportunities,
       ),
   },
 ];
@@ -339,7 +362,7 @@ function EconomyDashboard({
     )[0] ?? null;
   const bestSmallBuy =
     [...insights.teamEconomySummaries].sort(
-      (a, b) => (b.smallBuyUpset.winRatePercent ?? -1) - (a.smallBuyUpset.winRatePercent ?? -1),
+      (a, b) => (b.ecoSemiUpset.winRatePercent ?? -1) - (a.ecoSemiUpset.winRatePercent ?? -1),
     )[0] ?? null;
   const best5v4 = bestManState(insights, 'advantage', 5, 4);
   const best5v3 = bestManState(insights, 'advantage', 5, 3);
@@ -381,14 +404,10 @@ function EconomyDashboard({
           tone={toneForPercent(best4v5?.value ?? null)}
         />
         <MetricCard
-          label="小枪翻盘"
-          value={bestSmallBuy ? formatPercent(bestSmallBuy.smallBuyUpset.winRatePercent) : '—'}
-          detail={
-            bestSmallBuy
-              ? `${bestSmallBuy.teamName} · ${bestSmallBuy.smallBuyUpset.wins}/${bestSmallBuy.smallBuyUpset.opportunities}`
-              : '无样本'
-          }
-          tone={toneForPercent(bestSmallBuy?.smallBuyUpset.winRatePercent ?? null)}
+          label="Eco / 半起对长枪"
+          value={formatPercent(insights.ecoSemiUpset.winRatePercent)}
+          detail={`${insights.ecoSemiUpset.wins}/${insights.ecoSemiUpset.opportunities} 回合`}
+          tone={toneForPercent(insights.ecoSemiUpset.winRatePercent)}
           title="Eco / 半起面对长枪局的胜率"
         />
       </section>
@@ -515,7 +534,7 @@ function EconomyDashboard({
               value={bestSmallBuy?.teamName ?? '—'}
               detail={
                 bestSmallBuy
-                  ? `${formatPercent(bestSmallBuy.smallBuyUpset.winRatePercent)} · ${bestSmallBuy.smallBuyUpset.wins}/${bestSmallBuy.smallBuyUpset.opportunities}`
+                  ? `${formatPercent(bestSmallBuy.ecoSemiUpset.winRatePercent)} · ${bestSmallBuy.ecoSemiUpset.wins}/${bestSmallBuy.ecoSemiUpset.opportunities}`
                   : '无样本'
               }
               title="Eco / 半起面对长枪局的胜率"
@@ -524,7 +543,7 @@ function EconomyDashboard({
         </article>
 
         <article className="stu-card stu-econ-card stu-card-wide">
-          <h3>队伍明细矩阵 · 队伍行</h3>
+          <h3>队伍明细 · 当前队伍投影</h3>
           <div className="stu-table-scroll">
             <DataTable
               classes={STUDIO_TABLE_CLASSES}
@@ -538,15 +557,15 @@ function EconomyDashboard({
         </article>
 
         <article className="stu-card stu-econ-card">
-          <h3>经济对位胜率 · 比赛范围总体</h3>
+          <h3>低经济对长枪 · 比赛范围总体</h3>
           <DataTable
             state={state.economyMatrix}
             onStateChange={(economyMatrix) => onStateChange({ ...state, economyMatrix })}
             classes={STUDIO_TABLE_CLASSES}
-            rows={insights.economyMatrix}
-            rowKey={(r) => `${r.lowEconomy}-${r.highEconomy}`}
-            rowClassName={(r) => (r.rounds < 5 ? 'stu-row-muted' : undefined)}
-            columns={ECON_MATRIX_COLUMNS}
+            rows={economyVsFullRows(insights.economyVsFull)}
+            rowKey={(r) => r.economy}
+            rowClassName={(r) => (r.opportunities < 5 ? 'stu-row-muted' : undefined)}
+            columns={ECONOMY_VS_FULL_COLUMNS}
           />
         </article>
 

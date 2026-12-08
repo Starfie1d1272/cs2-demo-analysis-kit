@@ -68,13 +68,13 @@ The v3 ZIP is the only Python/TypeScript seam. Each consumer selects the capabil
 |---|---|
 | `@cs2dak/contract` | Input and basic fact schemas; compiles the pinned original format schema and declarations for distribution. |
 | `@cs2dak/demo-io` | ZIP loading, stream selection and input diagnostics. |
-| `@cs2dak/core` | Canonical event attribution, facts, QA and frozen Tournament projection; no loader, rating or map dependency. |
+| `@cs2dak/core` | Canonical event attribution, facts, QA and frozen Stats input projection; no loader, rating or map dependency. |
 | `@cs2dak/rating` | RR/PRISM DTOs and formula adapter; inputs are supplied signals. |
 | `@cs2dak/cohort` | Supplied-row aggregation, identity merging and cohort RR/PRISM. |
 | `@cs2dak/maps` | Asset-independent calibration and spatial algorithms. |
 | `@cs2dak/map-assets` | Map data and explicit Node/browser asset loaders. |
 | `@cs2dak/tactics` | Spatial and engagement analysis, map-role evidence and tactical clustering. |
-| `@cs2dak/tournament` | Frozen facts DTOs, identity-safe cross-map aggregation and aggregation-safety guards. |
+| `@cs2-toolkit/stats` | Product-neutral cross-map round-economy and player-performance aggregation over frozen facts. |
 | `@cs2dak/analytics` | Cross-domain signal derivation, insights and existing-results-to-UI projection. |
 | `@cs2dak/pipeline` | Raw DemoPackage analysis and multi-match orchestration. |
 | `@cs2dak/presentation` | Display models, formatting and labels; depends on maps and Zod. |

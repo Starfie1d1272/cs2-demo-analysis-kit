@@ -10,4 +10,4 @@ const cohort = buildSeasonCohortFromRows(rows, { identityMap });
 
 本包自持 `SeasonCohortFactRow` / `SeasonCohortBundle` 等窄合同，runtime 仅依赖 rating 与 Zod。输入已有行时无需安装 Core、Demo loader、地图资产或战术计算。
 
-从原始 DemoPackage 集合生成 cohort 使用 `@cs2dak/pipeline.buildSeasonCohort`。战术聚类属于 `@cs2dak/tactics`；透明 Tournament 聚合属于 `@cs2dak/tournament`。
+从原始 DemoPackage 集合生成 cohort 使用 `@cs2dak/pipeline.buildSeasonCohort`。战术聚类属于 `@cs2dak/tactics`；透明回合经济与选手表现跨图聚合属于 `@cs2-toolkit/stats`。

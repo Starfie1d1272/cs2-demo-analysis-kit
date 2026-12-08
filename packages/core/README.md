@@ -1,6 +1,6 @@
 # @cs2dak/core
 
-单场 canonical facts 与 QA 的唯一 owner。消费已加载的 DemoPackage，负责事件归因、基础统计、时间线和 frozen Tournament projection。
+单场 canonical facts 与 QA 的唯一 owner。消费已加载的 DemoPackage，负责事件归因、基础统计、时间线和 frozen Stats facts projection。
 
 ```ts
 import { normalizeDemoPackage, buildPlayerRoundPerformanceFacts } from '@cs2dak/core';
@@ -9,7 +9,7 @@ const pkg = normalizeDemoPackage(input);
 const facts = buildPlayerRoundPerformanceFacts(pkg);
 ```
 
-安装依赖闭包为 core、contract、tournament 与 Zod。Tournament 仅提供 DTO/type；Core 不执行它的跨图聚合。
+安装依赖闭包为 core、contract、`@cs2-toolkit/stats` 与 Zod。Core 生成单图冻结事实；跨图经济和 performance 聚合由 `@cs2-toolkit/stats` 执行。
 
 - ZIP 加载由 `@cs2dak/demo-io` 提供。
 - 完整分析由 `@cs2dak/pipeline.analyzeDemoPackage` 编排。

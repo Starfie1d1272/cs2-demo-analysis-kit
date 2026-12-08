@@ -74,13 +74,13 @@ pipeline 编排上述执行链；apps/CLI 负责文件、缓存、权限和产�
 |---|---|
 | `@cs2dak/contract` | 原始输入与基础事实 schema；上游 format 为精确 build-only 输入，发布 JS/声明由原源编译。 |
 | `@cs2dak/demo-io` | ZIP 加载、流选择和输入诊断；公共分析包的 JSZip 依赖归输入适配层。 |
-| `@cs2dak/core` | 单场 canonical facts、标准化、QA 与 frozen Tournament projection；仅依赖 contract 和 Tournament DTO。 |
+| `@cs2dak/core` | 单场 canonical facts、标准化、QA 与 frozen Stats facts；依赖 contract 和 `@cs2-toolkit/stats`。 |
 | `@cs2dak/rating` | RR/PRISM DTO 与原版公式接线；消费已提取信号，仅 runtime 依赖 Zod。 |
 | `@cs2dak/cohort` | 已有行的跨场聚合、身份归并与 RR/PRISM 整形；仅依赖 rating/Zod。 |
 | `@cs2dak/maps` | 资产无关的标定、坐标变换与空间算法。 |
 | `@cs2dak/map-assets` | 地图数据、callout grid、nav/route/zone 与 Node/browser 资产加载。 |
 | `@cs2dak/tactics` | 空间/交战分析、地图职责、回合特征与战术聚类。 |
-| `@cs2dak/tournament` | 自有 frozen DTO 与身份安全的透明跨场聚合，零 runtime 依赖。 |
+| `@cs2-toolkit/stats` | 冻结回合/选手事实的身份安全跨图聚合与比率计算。 |
 | `@cs2dak/analytics` | 跨域信号派生、领域洞察、经济统计和已有分析结果到展示模型的投影。 |
 | `@cs2dak/pipeline` | 原始 DemoPackage 单场/跨场分析的执行编排。 |
 | `@cs2dak/presentation` | 展示 schema、窄 View DTO、标签、格式与纯投影；仅依赖 maps/Zod。 |
@@ -176,7 +176,7 @@ docs/                  # 架构与集成文档（索引见 docs/README.md）
 - **contract 不 fork**：`@cs2dak/contract` 由精确上游 format 源编译 schema/声明；上游为 build-only 依赖，禁止 fork 或手改生成声明
 - **Null 保持 null**：`RRSignals` 字段缺失时发 `null`，绝不 coerce 到 0
 - **Core 包不 import 产品代码**：RivalHub、CS2 Insight Agent、任何 app 都不得被 core 包引用
-- **React 组件不查数据库**：不跑分析逻辑；props/type 从 presentation 获取，坐标投影用 maps/calibration。presentation/React 的传递依赖禁止 contract/core/cohort/tournament/analytics/pipeline/rating/tactics/demo-io/map-assets/format/JSZip
+- **React 组件不查数据库**：不跑分析逻辑；props/type 从 presentation 获取，坐标投影用 maps/calibration。presentation/React 的传递依赖禁止 contract/core/cohort/`@cs2-toolkit/stats`/analytics/pipeline/rating/tactics/demo-io/map-assets/format/JSZip
 - **fixtures/ 是真相源**：跨语言行为验证以 fixtures 为准
 - **公式所有权**：RR/PRISM 公式在 `@rivalhub/rival-rating`（外部依赖），kit 只做信号派生和接线
 

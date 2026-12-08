@@ -131,7 +131,7 @@ RC 使用独立 `Desktop RC` workflow：先按正式流程核最终源码与 CI�
 仅当 RivalHub / CS2 Insight Agent 需要消费新的包 API 时发。当前 npm 公共包为：
 
 `@cs2dak/contract`、`@cs2dak/core`、`@cs2dak/demo-io`、`@cs2dak/rating`、
-`@cs2dak/cohort`、`@cs2dak/tournament`、`@cs2dak/maps`、`@cs2dak/map-assets`、
+`@cs2dak/cohort`、`@cs2dak/maps`、`@cs2dak/map-assets`、
 `@cs2dak/tactics`、`@cs2dak/analytics`、`@cs2dak/pipeline`、
 `@cs2dak/presentation`、`@cs2dak/react`。
 `@cs2dak/cli` 是私有工作区应用，不发 npm。

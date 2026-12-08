@@ -10,9 +10,9 @@ import type {
 import type { FactsScope } from './fact-types';
 import { getStorage, type RecordStore, type StorageAdapter } from './storage';
 
-// v6 requires explicit stable Tournament identities. Old label-derived rows
-// are rebuilt locally; raw Demo packages and immutable remote evidence are untouched.
-export const DERIVED_MATCH_NAMESPACE = 'derived:match-v7';
+// v8 adds the frozen @cs2-toolkit/stats inputs to Tournament facts.
+// Older derived rows are rebuilt from local demos; immutable remote evidence is untouched.
+export const DERIVED_MATCH_NAMESPACE = 'derived:match-v8';
 const TABLES = [
   'player_insights',
   'tournament',
@@ -25,6 +25,7 @@ export const DERIVED_CACHE_RECORD_NAMESPACES = TABLES.map(
   (table) => `${DERIVED_MATCH_NAMESPACE}:${table}`,
 );
 export const LEGACY_DERIVED_RECORD_NAMESPACES = [
+  ...TABLES.map((table) => `derived:match-v7:${table}`),
   ...TABLES.map((table) => `derived:match-v6:${table}`),
   ...TABLES.map((table) => `derived:match-v5:${table}`),
   ...TABLES.map((table) => `derived:match-v4:${table}`),

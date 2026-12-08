@@ -14,9 +14,6 @@
       "path": "./packages/cohort"
     },
     {
-      "path": "./packages/tournament"
-    },
-    {
       "path": "./packages/presentation"
     },
     {

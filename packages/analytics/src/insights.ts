@@ -15,6 +15,7 @@ import {
 } from '@cs2dak/core';
 import { derivePlayerMechanics, type PlayerMechanicsFact } from '@cs2dak/tactics';
 import type { TriangleBvh } from '@cs2dak/maps';
+import { collectRoundStats } from '@cs2-toolkit/stats';
 import { round } from './season-metrics.js';
 import { displayWeaponName } from '@cs2dak/presentation';
 import { normalizeWeapon } from './workspace-utils.js';
@@ -1003,7 +1004,10 @@ const ECONOMY_LABEL: Record<string, string> = {
   full: '长枪局',
 };
 
-export function buildMatchBuyQuality(economy: MatchWorkspaceModel['economy']): MatchBuyQuality {
+export function buildMatchBuyQuality(
+  economy: MatchWorkspaceModel['economy'],
+  rounds: DemoPackage['rounds'],
+): MatchBuyQuality {
   const rowsFor = (teamKey: 'teamA' | 'teamB'): BuyQualityRow[] =>
     ECONOMY_ORDER.map((type) => {
       const rounds = economy.filter(
@@ -1019,19 +1023,19 @@ export function buildMatchBuyQuality(economy: MatchWorkspaceModel['economy']): M
       };
     }).filter((row) => row.rounds > 0);
 
-  const conversionFor = (teamKey: 'teamA' | 'teamB') => {
-    const ordered = [...economy].sort((a, b) => a.roundNumber - b.roundNumber);
-    let rounds = 0;
-    let wins = 0;
-    for (let i = 0; i < ordered.length - 1; i += 1) {
-      const cur = ordered[i]!;
-      const isPistol = (teamKey === 'teamA' ? cur.teamAEconomy : cur.teamBEconomy) === 'pistol';
-      if (!isPistol || cur.winnerTeamKey !== teamKey) continue;
-      rounds += 1;
-      if (ordered[i + 1]!.winnerTeamKey === teamKey) wins += 1;
-    }
-    return { rounds, wins };
-  };
+  const stats = collectRoundStats(
+    rounds.map((row) => ({
+      roundNumber: row.roundNumber,
+      teamAEconomy: row.teamAEconomy,
+      teamBEconomy: row.teamBEconomy,
+      winnerTeamKey: row.winnerTeamKey,
+      winnerSide: row.winnerSide,
+    })),
+  );
+  const conversionFor = (teamKey: 'teamA' | 'teamB') => ({
+    rounds: stats.teams[teamKey].round2.conversion.opportunities,
+    wins: stats.teams[teamKey].round2.conversion.wins,
+  });
 
   return {
     teamA: rowsFor('teamA'),

@@ -12,9 +12,9 @@ Consumers choose an entry based on the data they already have:
 | DemoPackage + AnalysisBundle + canonical performance facts | `@cs2dak/analytics.buildMatchWorkspaceFromAnalysis` | Validate supplied facts and project a workspace with precomputed economy results |
 | Raw DemoPackage | `@cs2dak/pipeline.analyzeMatchWorkspace` | Normalize, calculate canonical facts, run pipeline analysis, then project the UI model |
 | v3 ZIP | `@cs2dak/demo-io.loadDemoPackageFromZip` followed by the appropriate entry above | Load the input data |
-| Frozen Tournament facts | `@cs2dak/tournament` | Aggregate across maps using stable entity identities |
+| Frozen stats aggregation | `@cs2-toolkit/stats` | Aggregate Core round and performance facts across maps using stable entity identities |
 
-`presentation` owns UI schemas, narrow view DTOs, labels and display helpers. Its dependencies are maps and Zod. `react` consumes presentation and maps/calibration, with React peers and lucide-react. Neither package may depend, directly or transitively, on contract, Core, cohort, Tournament, analytics, pipeline, rating, tactics, demo-io, map-assets, rival-rating, cs2-demo-format or JSZip. Analytics consumes the display contract; display code never invokes analytics.
+`presentation` owns UI schemas, narrow view DTOs, labels and display helpers. Its dependencies are maps and Zod. `react` consumes presentation and maps/calibration, with React peers and lucide-react. Neither package may depend, directly or transitively, on contract, Core, cohort, `@cs2-toolkit/stats`, analytics, pipeline, rating, tactics, demo-io, map-assets, rival-rating, cs2-demo-format or JSZip. Analytics consumes the display contract; display code never invokes analytics.
 
 These are the current source boundaries. Registry publication and consumer verification require their own recorded evidence.
 
@@ -28,14 +28,14 @@ These are the current source boundaries. Registry publication and consumer verif
                        └─ analytics：已有结果 → 工作台模型
 
 已有单场 / 跨场事实 → analytics：洞察、统计、展示投影
-冻结 Tournament facts → tournament：跨图聚合
+冻结 Core facts → `@cs2-toolkit/stats`：回合与选手表现跨图聚合
 
 已有 UI 数据 → presentation：展示合同 / 标签 / 格式 / 纯投影
                        → react：渲染 / 交互回调
                        → Studio 或外部产品
 ```
 
-图中表示数据流。代码依赖方向为 `pipeline → analytics → presentation`，`react → presentation`；analytics 同时消费 core/cohort/tournament 等领域能力。展示侧调用方可以从已有 UI 数据开始。
+图中表示数据流。代码依赖方向为 `pipeline → analytics → presentation`，`react → presentation`；analytics 同时消费 core、cohort 与 `@cs2-toolkit/stats`。展示侧调用方可以从已有 UI 数据开始。
 
 | 包或组件 | 唯一职责 |
 |---|---|
@@ -46,9 +46,9 @@ These are the current source boundaries. Registry publication and consumer verif
 | `@cs2dak/rating` | RR/PRISM DTO 与原版公式接线；消费已提取信号 |
 | `@cs2dak/map-assets` | 静态地图数据与 Node/browser 资产加载 |
 | `@cs2dak/tactics` | 空间、交战、地图职责分析与战术聚类 |
-| `@cs2dak/core` | 标准化、单场 canonical facts、QA、基础统计与单图 frozen Tournament projection |
+| `@cs2dak/core` | 标准化、单场 canonical facts、QA、基础统计与 Stats facts projection |
 | `@cs2dak/cohort` | 已有行的身份归并与 RR/PRISM 群体画像 |
-| `@cs2dak/tournament` | 自有窄 DTO、透明 performance/economy 跨图聚合和聚合安全校验；零 runtime 依赖 |
+| `@cs2-toolkit/stats` | 冻结回合/选手表现事实的跨图聚合与比率计算；不负责 Demo 解析和 identity policy |
 | `@cs2dak/maps` | 资产无关的地图标定与空间算法 |
 | `@cs2dak/analytics` | 跨域评分信号、领域洞察与已有结果到展示模型的投影；复用 canonical owner |
 | `@cs2dak/pipeline` | 原始 DemoPackage 的单场分析、跨场 cohort 与工作台执行编排 |
@@ -107,21 +107,21 @@ Core 的 `buildPlayerRoundPerformanceFacts()` 是 Assist、Damage、Opening、Tr
 
 FK/FD 归属按回合、tick、原事件顺序选出的首个有效敌对击杀；TK、自杀和 world death 更新生存状态。无有效敌对击杀时，全员 FK/FD 为零。Exporter 的 playerStats 不作归因对照或 fallback；collateral 观察字段仍用于展示。
 
-Cohort、Tournament、analytics 和 Evidence 适配器消费 canonical facts。Presentation/React 只展示结果。源签名保持私有，不能替代 source QA，也不能作为外部 payload 的信任凭据。历史 ZIP/Evidence 保持不可变，已有历史诊断可展示，新分析不生成已退役的 oracle 诊断。
+Cohort、`@cs2-toolkit/stats`、analytics 和 Evidence 适配器消费 canonical facts。Presentation/React 只展示结果。源签名保持私有，不能替代 source QA，也不能作为外部 payload 的信任凭据。历史 ZIP/Evidence 保持不可变，已有历史诊断可展示，新分析不生成已退役的 oracle 诊断。
 
-## Tournament 与稳定身份
+## 跨图统计与稳定身份
 
 ```text
 core 单场 detection + 显式 stable identity
   → core canonical frozen-facts projection
   → analytics 标签与消费适配 / Evidence 直接消费
-  → tournament 跨图聚合
+  → `@cs2-toolkit/stats` 跨图聚合
   → 产品结果
 ```
 
-Tournament 拥有 `TournamentMapFacts` / `TournamentAnalytics` 及 performance DTO 和聚合规则。它只检查 shape/count、实体引用、重复项与分母等聚合安全条件；事件语义由 Core/Evidence QA 裁决。不得由 `deaths` 反推 `survived`，或由 `teamWonRound` / `survived` 重新裁决 `clutch.won`。
+`@cs2-toolkit/stats` 消费 Core 冻结的 `MapRoundFacts` / `PerformanceMapFacts`，负责身份安全的跨图统计和基于计数的比例，不解析 Demo、不决定实体身份。Core 仍负责事件语义与人数优势计数；Evidence V1 在序列化边界单独保留历史字段形状。
 
-Core 对 Tournament 的依赖仅用于 DTO/type。其 canonical projection 仍在 `core/src/tournament-facts.ts`；analytics 包装它并注入显示标签，Evidence 直接消费 Core adapter。
+单图 round facts 与统计适配由 `core/src/tournament-facts.ts` 生成；analytics 包装跨图聚合结果并注入显示标签，Evidence 直接消费 Core adapter。
 
 显式 stable team/player IDs 必须完整，teamA/B 不能使用相同 ID。聚合只认 entity key；显示名、昵称、logo 不决定身份。未绑定的本地 Demo 显式使用 match-scoped observed team IDs 与 Steam player IDs，只表达本场观察。`teamRenames` 只改变显示名，同名不会合并不同 ID。
 

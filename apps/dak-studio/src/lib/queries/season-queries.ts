@@ -44,7 +44,7 @@ export function getTournamentInsights(
   identity?: IdentityOptions,
   selectedTeams: string[] = [],
 ): Promise<TournamentInsights | null> {
-  const key = `${keyOf(entries, identity?.version, selectedTeams)}:tournament-insights-name-groups-v5`;
+  const key = `${keyOf(entries, identity?.version, selectedTeams)}:tournament-insights-name-groups-v6`;
   return cachedQuery(
     tournamentInsightsCache,
     key,
@@ -85,7 +85,7 @@ export function getSeasonSummary(
   identity?: IdentityOptions,
   selectedTeams: string[] = [],
 ): Promise<SeasonSummary> {
-  const key = `${keyOf(entries, identity?.version, selectedTeams)}:season-summary-name-groups-v6`;
+  const key = `${keyOf(entries, identity?.version, selectedTeams)}:season-summary-name-groups-v7`;
   return cachedQuery(
     seasonSummaryCache,
     key,

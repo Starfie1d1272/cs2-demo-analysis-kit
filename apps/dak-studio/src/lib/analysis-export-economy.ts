@@ -8,26 +8,45 @@ import {
 } from './analysis-export';
 
 type Team = TournamentInsights['teamEconomySummaries'][number];
-type Matrix = TournamentInsights['economyMatrix'][number];
 type Upset = TournamentInsights['ecoUpsets'][number];
+type EconomyVsFullType = keyof TournamentInsights['economyVsFull'];
+type EconomyVsFullMetric = TournamentInsights['economyVsFull'][EconomyVsFullType];
+export type EconomyVsFullRow = EconomyVsFullMetric & { economy: EconomyVsFullType };
+
+const ECONOMY_VS_FULL_TYPES = [
+  'eco',
+  'semi',
+  'force',
+] as const satisfies readonly EconomyVsFullType[];
+
+export function economyVsFullRows(
+  summary: TournamentInsights['economyVsFull'],
+): EconomyVsFullRow[] {
+  return ECONOMY_VS_FULL_TYPES.map((economy) => ({ economy, ...summary[economy] }));
+}
+
 export function buildEconomyAnalysisResult(
   source: AnalysisExportSource,
   model: TournamentInsights,
   state: EconomyPageState,
   columns: {
     teams: DataTableColumn<Team>[];
-    matrix: DataTableColumn<Matrix>[];
+    economyVsFull: DataTableColumn<EconomyVsFullRow>[];
     upset: DataTableColumn<Upset>[];
   },
 ) {
   const teams = sortTableRows(model.teamEconomySummaries, columns.teams, state.teamDetails.sort);
-  const matrix = sortTableRows(model.economyMatrix, columns.matrix, state.economyMatrix.sort);
+  const economyVsFull = sortTableRows(
+    economyVsFullRows(model.economyVsFull),
+    columns.economyVsFull,
+    state.economyMatrix.sort,
+  );
   const upsets = sortTableRows(model.ecoUpsets, columns.upset, state.smallBuyUpsets.sort);
   const sections: AnalysisResultSection[] = [
     {
       title: '比赛范围总体',
       text: [
-        `比赛 ${model.matchCount} 场，${model.roundCount} 回合；总体手枪转化 ${model.pistolConversionPercent == null ? '—' : `${model.pistolConversionPercent}%`}。`,
+        `比赛 ${model.matchCount} 场，${model.roundCount} 回合；总体手枪转化 ${model.pistolConversionPercent == null ? '—' : `${model.pistolConversionPercent}%`}；Eco / 半起对长枪 ${model.ecoSemiUpset.wins}/${model.ecoSemiUpset.opportunities}。`,
       ],
       sampleDescription: `${model.roundCount} 回合 · ${model.matchCount} 场`,
       limitations: ['人数转换为比赛范围总体，不是当前队伍投影。'],
@@ -77,9 +96,14 @@ export function buildEconomyAnalysisResult(
           { key: `${key}Wins`, label: `${key} 胜`, unit: null },
           { key: `${key}Opportunities`, label: `${key} 机会`, unit: null },
         ]),
-        { key: 'upset', label: '小枪翻盘', unit: '%' },
-        { key: 'upsetWins', label: '小枪胜', unit: null },
-        { key: 'upsetOpportunities', label: '小枪机会', unit: null },
+        ...ECONOMY_VS_FULL_TYPES.flatMap((economy) => [
+          { key: `${economy}VsFull`, label: `${economy} vs full`, unit: '%' },
+          { key: `${economy}VsFullWins`, label: `${economy} vs full 胜`, unit: null },
+          { key: `${economy}VsFullOpportunities`, label: `${economy} vs full 机会`, unit: null },
+        ]),
+        { key: 'ecoSemiUpset', label: 'Eco / 半起翻盘', unit: '%' },
+        { key: 'ecoSemiUpsetWins', label: 'Eco / 半起胜', unit: null },
+        { key: 'ecoSemiUpsetOpportunities', label: 'Eco / 半起机会', unit: null },
       ],
       rows: teams.map((row) => {
         const a = row.manAdvantage.states.find(
@@ -115,32 +139,42 @@ export function buildEconomyAnalysisResult(
           '3v5': b?.disadvantageConversionPercent ?? null,
           '3v5Wins': b?.disadvantageWins ?? null,
           '3v5Opportunities': b?.disadvantageOpportunities ?? null,
-          upset: row.smallBuyUpset.winRatePercent,
-          upsetWins: row.smallBuyUpset.wins,
-          upsetOpportunities: row.smallBuyUpset.opportunities,
+          ...Object.fromEntries(
+            ECONOMY_VS_FULL_TYPES.flatMap((economy) => {
+              const stat = row.economyVsFull[economy];
+              return [
+                [`${economy}VsFull`, stat.winRatePercent],
+                [`${economy}VsFullWins`, stat.wins],
+                [`${economy}VsFullOpportunities`, stat.opportunities],
+              ];
+            }),
+          ),
+          ecoSemiUpset: row.ecoSemiUpset.winRatePercent,
+          ecoSemiUpsetWins: row.ecoSemiUpset.wins,
+          ecoSemiUpsetOpportunities: row.ecoSemiUpset.opportunities,
         };
       }),
     },
     {
-      title: '经济对位胜率 · 比赛范围总体',
+      title: '低经济对长枪 · 比赛范围总体',
       text: [],
-      sampleDescription: `${matrix.length} 行 · 全部筛选结果`,
-      limitations: ['经济表不能精确反查每格回合。'],
+      sampleDescription: `${economyVsFull.length} 种经济 · 全部筛选结果`,
+      limitations: ['仅统计 Eco、Semi 或 Force 面对 Full 的回合。'],
       columns: [
-        { key: 'low', label: '低经济方', unit: null },
-        { key: 'high', label: '高经济方', unit: null },
-        { key: 'rounds', label: '样本', unit: null },
-        { key: 'rate', label: '低经济方胜率', unit: '%' },
+        { key: 'economy', label: '经济类型', unit: null },
+        { key: 'wins', label: '小枪胜场', unit: null },
+        { key: 'opportunities', label: '机会', unit: null },
+        { key: 'winRatePercent', label: '小枪胜率', unit: '%' },
       ],
-      rows: matrix.map((row) => ({
-        low: row.lowEconomy,
-        high: row.highEconomy,
-        rounds: row.rounds,
-        rate: row.lowWinRatePercent,
+      rows: economyVsFull.map((row) => ({
+        economy: row.economy,
+        wins: row.wins,
+        opportunities: row.opportunities,
+        winRatePercent: row.winRatePercent,
       })),
     },
     {
-      title: '小枪翻盘排行',
+      title: 'Eco / 半起翻盘排行',
       text: [],
       sampleDescription: `${upsets.length} 行 · 全部筛选结果`,
       limitations: [],
