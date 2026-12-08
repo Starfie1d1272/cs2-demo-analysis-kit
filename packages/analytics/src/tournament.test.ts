@@ -54,7 +54,6 @@ function factsForMap(mapName: string): TournamentFacts {
     teamEntityKeys,
     playerEntityKeys: {},
     players: [],
-    kills: [],
     rounds: [...rounds],
     teams: { teamA: 'Alpha', teamB: 'Bravo' },
     performanceMapFacts,

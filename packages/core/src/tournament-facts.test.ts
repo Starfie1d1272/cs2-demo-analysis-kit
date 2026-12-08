@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RoundFact } from '@cs2-toolkit/stats';
+import { collectRoundStats, type RoundFact } from '@cs2-toolkit/stats';
 import type { PlayerRoundManStateFact } from './performance-facts.js';
 import { projectTournamentMapFacts, type TournamentSourceFacts } from './tournament-facts.js';
 
@@ -63,25 +63,26 @@ describe('projectTournamentMapFacts', () => {
       teamEntityKeys: { teamA: 'team-alpha', teamB: 'team-bravo' },
       playerEntityKeys: {},
       players: [],
-      kills: [],
       rounds: [...rounds],
       manState: [manState(3, 5, 4), manState(3, 5, 3)],
     };
 
     const projected = projectTournamentMapFacts(facts);
+    const roundStats = collectRoundStats(projected.rounds);
 
-    expect(projected.roundStats.teams.teamA.pistol).toEqual({ opportunities: 1, wins: 1 });
-    expect(projected.roundStats.teams.teamB.pistol).toEqual({ opportunities: 1, wins: 0 });
-    expect(projected.roundStats.teams.teamA.round2.conversion).toEqual({
+    expect(projected.rounds).toEqual(rounds);
+    expect(roundStats.teams.teamA.pistol).toEqual({ opportunities: 1, wins: 1 });
+    expect(roundStats.teams.teamB.pistol).toEqual({ opportunities: 1, wins: 0 });
+    expect(roundStats.teams.teamA.round2.conversion).toEqual({
       opportunities: 0,
       wins: 0,
     });
-    expect(projected.roundStats.teams.teamB.round2.break).toEqual({ opportunities: 0, wins: 0 });
-    expect(projected.roundStats.teams.teamA.ecoSemiUpset).toEqual({
+    expect(roundStats.teams.teamB.round2.break).toEqual({ opportunities: 0, wins: 0 });
+    expect(roundStats.teams.teamA.ecoSemiUpset).toEqual({
       opportunities: 2,
       wins: 1,
     });
-    expect(projected.roundStats.teams.teamA.economyVsFull.force).toEqual({
+    expect(roundStats.teams.teamA.economyVsFull.force).toEqual({
       opportunities: 1,
       wins: 1,
     });

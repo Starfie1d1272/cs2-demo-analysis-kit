@@ -1,16 +1,13 @@
 /** Product-neutral frozen Tournament projection. Display labels never determine identity. */
 import type { DemoPackage, TeamKey } from '@cs2dak/contract';
-import { collectRoundStats } from '@cs2-toolkit/stats';
 import type {
   ClutchOpponentCount,
-  EconomyType,
   ManAdvantage,
   ManAdvantageCounts,
   MapRoundFacts,
   PerformanceMapFacts,
   PerformancePlayerRoundFact,
   RoundFact,
-  RoundStats,
   WinLossCount,
 } from '@cs2-toolkit/stats';
 import {
@@ -32,10 +29,6 @@ export interface TournamentMapInput {
   performanceFacts?: PlayerRoundPerformanceFacts;
 }
 
-/** Single-map facts plus the canonical single-map round projection. */
-export interface TournamentMapFacts extends MapRoundFacts {
-  roundStats: RoundStats;
-}
 function stableKey(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value === value.trim();
 }
@@ -85,26 +78,7 @@ export interface TournamentSourceFacts extends TournamentIdentity {
   matchId: string;
   mapName: string;
   players: Array<{ steamId64: string; teamKey: TeamKey }>;
-  kills: Array<{
-    roundNumber: number;
-    tick: number;
-    killerSteamId64: string | null;
-    victimSteamId64: string;
-    weapon: string;
-    headshot: boolean;
-  }>;
-  /** Core-owned weapon aggregates; raw kills are retained as event facts. */
-  rounds: Array<{
-    roundNumber: number;
-    winnerSide: 't' | 'ct';
-    winnerTeamKey: TeamKey;
-    teamAEconomy: EconomyType;
-    teamBEconomy: EconomyType;
-    teamASide?: 't' | 'ct';
-    teamBSide?: 't' | 'ct';
-    freezeEndTick?: number;
-    endTick?: number;
-  }>;
+  rounds: RoundFact[];
   /** Core-owned ordered manpower state facts; absent only for old hand-built fixtures. */
   manState?: PlayerRoundManStateFact[];
 }
@@ -131,27 +105,12 @@ export function extractTournamentSourceFacts(
       steamId64: player.steamId64,
       teamKey: player.teamKey,
     })),
-    kills: pkg.kills
-      .map((kill) => ({
-        roundNumber: kill.roundNumber,
-        tick: kill.tick,
-        killerSteamId64:
-          kill.killerIndex != null ? (pkg.players[kill.killerIndex]?.steamId64 ?? null) : null,
-        victimSteamId64: pkg.players[kill.victimIndex]?.steamId64 ?? '',
-        weapon: kill.weapon || 'unknown',
-        headshot: kill.headshot,
-      }))
-      .filter((kill) => kill.victimSteamId64 !== ''),
     rounds: pkg.rounds.map((roundRow) => ({
       roundNumber: roundRow.roundNumber,
       winnerSide: roundRow.winnerSide,
       winnerTeamKey: roundRow.winnerTeamKey,
       teamAEconomy: roundRow.teamAEconomy,
       teamBEconomy: roundRow.teamBEconomy,
-      teamASide: roundRow.teamASide,
-      teamBSide: roundRow.teamBSide,
-      freezeEndTick: roundRow.freezeEndTick,
-      endTick: roundRow.endTick,
     })),
     manState: performanceFacts.manState,
   };
@@ -176,13 +135,13 @@ function otherTeam(teamKey: TeamKey): TeamKey {
   return teamKey === 'teamA' ? 'teamB' : 'teamA';
 }
 
-function collectManAdvantage(
-  facts: TournamentSourceFacts,
-  row: TournamentSourceFacts['rounds'][number],
-): Record<TeamKey, ManAdvantageCounts> {
-  const teamCounts = { teamA: zeroManAdvantageCounts(), teamB: zeroManAdvantageCounts() };
+function accumulateRoundManAdvantage(
+  target: Record<TeamKey, ManAdvantageCounts>,
+  row: RoundFact,
+  manStates: readonly PlayerRoundManStateFact[],
+): void {
   const seen = new Set<string>();
-  for (const state of (facts.manState ?? [])
+  for (const state of manStates
     .filter((candidate) => candidate.roundNumber === row.roundNumber)
     .sort((a, b) => a.tick - b.tick)) {
     if (state.advantageTeamKey == null) continue;
@@ -193,35 +152,23 @@ function collectManAdvantage(
     seen.add(key);
     const advantageTeam = state.advantageTeamKey;
     const disadvantageTeam = otherTeam(advantageTeam);
-    addCount(teamCounts[advantageTeam][key], row.winnerTeamKey === advantageTeam);
+    addCount(target[advantageTeam][key], row.winnerTeamKey === advantageTeam);
     const disadvantageKey = `${disadvantageAlive}v${advantageAlive}` as ManAdvantage;
-    addCount(teamCounts[disadvantageTeam][disadvantageKey], row.winnerTeamKey === disadvantageTeam);
+    addCount(target[disadvantageTeam][disadvantageKey], row.winnerTeamKey === disadvantageTeam);
   }
-  return teamCounts;
 }
 
-export function projectTournamentMapFacts(facts: TournamentSourceFacts): TournamentMapFacts {
+export function projectTournamentMapFacts(facts: TournamentSourceFacts): MapRoundFacts {
   assertTournamentIdentity(facts, facts.players);
   const rounds: RoundFact[] = [...facts.rounds]
     .sort((a, b) => a.roundNumber - b.roundNumber)
-    .map((row) => ({
-      roundNumber: row.roundNumber,
-      teamAEconomy: row.teamAEconomy,
-      teamBEconomy: row.teamBEconomy,
-      winnerTeamKey: row.winnerTeamKey,
-      winnerSide: row.winnerSide,
-    }));
+    .map((row) => ({ ...row }));
   const manAdvantage = { teamA: zeroManAdvantageCounts(), teamB: zeroManAdvantageCounts() };
+  const manStates = facts.manState ?? [];
   for (const row of facts.rounds) {
-    const roundCounts = collectManAdvantage(facts, row);
-    for (const teamKey of ['teamA', 'teamB'] as const) {
-      for (const key of MAN_ADVANTAGE_KEYS) {
-        manAdvantage[teamKey][key].opportunities += roundCounts[teamKey][key].opportunities;
-        manAdvantage[teamKey][key].wins += roundCounts[teamKey][key].wins;
-      }
-    }
+    accumulateRoundManAdvantage(manAdvantage, row, manStates);
   }
-  const mapFacts: MapRoundFacts = {
+  return {
     semanticProfile: CORE_SEMANTIC_PROFILE,
     analysisVersion: CORE_ANALYSIS_VERSION,
     mapKey: `legacy-map:${facts.matchId}:${facts.mapName}`,
@@ -230,10 +177,6 @@ export function projectTournamentMapFacts(facts: TournamentSourceFacts): Tournam
     teamEntityKeys: facts.teamEntityKeys,
     rounds,
     manAdvantage,
-  };
-  return {
-    ...mapFacts,
-    roundStats: collectRoundStats(rounds),
   };
 }
 

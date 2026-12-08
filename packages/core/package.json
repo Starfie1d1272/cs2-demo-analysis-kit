@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@cs2dak/contract": "workspace:*",
-    "@cs2-toolkit/stats": "^0.1.0"
+    "@cs2-toolkit/stats": "0.1.0"
   },
   "files": [
     "dist"

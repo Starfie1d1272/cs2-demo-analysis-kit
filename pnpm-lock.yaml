@@ -330,7 +330,7 @@ importers:
   packages/analytics:
     dependencies:
       '@cs2-toolkit/stats':
-        specifier: ^0.1.0
+        specifier: 0.1.0
         version: 0.1.0
       '@cs2dak/cohort':
         specifier: workspace:*
@@ -416,7 +416,7 @@ importers:
   packages/core:
     dependencies:
       '@cs2-toolkit/stats':
-        specifier: ^0.1.0
+        specifier: 0.1.0
         version: 0.1.0
       '@cs2dak/contract':
         specifier: workspace:*
@@ -532,7 +532,7 @@ importers:
   packages/rivalhub-upload:
     dependencies:
       '@cs2-toolkit/stats':
-        specifier: ^0.1.0
+        specifier: 0.1.0
         version: 0.1.0
       '@cs2dak/contract':
         specifier: workspace:*
