@@ -108,6 +108,7 @@ DAK 是**产品中立的分析层**。产品负责业务逻辑、身份、持久
 - **CS2 Insight Agent** 产出原始 `.dem`，用 `cs2df` 导出 v3 ZIP，再跑 `cs2dak analyze` 做对话式分析。
 - **rival-rating** 拥有 RR/PRISM 公式与校准；`@cs2dak/rating` 编译固定的上游实现，analytics 派生信号，pipeline 编排流程。
 - **cs2-demo-format** 拥有 v3 ZIP 合同；contract 编译固定的上游 schema 与声明，并在产物中记录来源哈希和许可证。
+- **[cs2-toolkit](https://github.com/Starfie1d1272/cs2-toolkit)** 提供版本化 CS2 游戏数据、官方雷达素材与无框架 WebGL 2 雷达渲染核（`@cs2-toolkit/game-data`、`@cs2-toolkit/assets`、`@cs2-toolkit/radar`）。
 
 ## 文档
 
