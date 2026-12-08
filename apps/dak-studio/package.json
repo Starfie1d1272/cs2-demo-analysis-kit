@@ -16,8 +16,8 @@
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
-    "@cs2-toolkit/assets": "0.1.0",
-    "@cs2-toolkit/game-data": "0.2.1",
+    "@cs2-toolkit/assets": "0.1.2",
+    "@cs2-toolkit/game-data": "0.2.2",
     "@cs2dak/analytics": "workspace:*",
     "@cs2dak/cohort": "workspace:*",
     "@cs2dak/contract": "workspace:*",
