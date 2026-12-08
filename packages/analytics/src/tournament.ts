@@ -1,13 +1,13 @@
 import type { TeamKey } from '@cs2dak/contract';
-import { aggregateMapStats, aggregatePerformanceStats } from '@cs2-toolkit/stats';
+import { aggregateMapStats, aggregateWeaponStats } from '@cs2-toolkit/stats';
 import type {
   EconomyVsFull,
   EntityLabels,
   ManAdvantage,
   ManAdvantageCounts,
   MapRoundFacts,
-  PerformanceMapFacts,
   RatioSample,
+  WeaponMapFacts,
   WinLossCount,
 } from '@cs2-toolkit/stats';
 import {
@@ -15,7 +15,7 @@ import {
   extractTournamentSourceFacts,
   observedTournamentIdentity,
   projectTournamentMapFacts,
-  projectTournamentPerformanceMapFacts,
+  projectTournamentWeaponMapFacts,
   type TournamentIdentity,
   type TournamentSourceFacts,
 } from '@cs2dak/core';
@@ -146,11 +146,11 @@ export interface TournamentInsights {
   pistolConversionPercent: number | null;
 }
 
-/** Stored single-map facts, including the performance facts required by the stats aggregator. */
+/** Stored single-map facts, including only the narrow weapon facts needed by the weapon leaderboard. */
 export interface TournamentFacts extends TournamentSourceFacts {
   teams: Record<TeamKey, string>;
   players: Array<{ steamId64: string; name: string; teamKey: TeamKey }>;
-  performanceMapFacts: PerformanceMapFacts;
+  weaponMapFacts: WeaponMapFacts;
 }
 
 export function extractTournamentFacts(
@@ -176,7 +176,7 @@ export function extractTournamentFacts(
       name: player.name,
       teamKey: player.teamKey,
     })),
-    performanceMapFacts: projectTournamentPerformanceMapFacts(analysisInput, identity),
+    weaponMapFacts: projectTournamentWeaponMapFacts(analysisInput, identity),
   };
 }
 
@@ -307,7 +307,7 @@ function projectTeamManAdvantage(
 
 function projectTournamentInsights(
   analytics: ReturnType<typeof aggregateMapStats>,
-  performance: ReturnType<typeof aggregatePerformanceStats>,
+  weaponStats: ReturnType<typeof aggregateWeaponStats>,
 ): TournamentInsights {
   const maps = analytics.maps.map((map) => ({
     mapName: map.mapName,
@@ -389,7 +389,7 @@ function projectTournamentInsights(
     analytics.totals.ecoSemiUpset,
     analytics.totals.ecoSemiUpsetWinRate,
   );
-  const weaponKills = performance.weapons.slice(0, 10).map((weapon) => ({
+  const weaponKills = weaponStats.weapons.slice(0, 10).map((weapon) => ({
     weapon: weapon.weapon,
     label: displayWeaponName(weapon.weapon),
     kills: weapon.kills,
@@ -418,15 +418,15 @@ function projectTournamentInsights(
 export function buildTournamentInsightsFromFacts(demos: TournamentFacts[]): TournamentInsights {
   const labels: EntityLabels = {};
   const mapFacts: MapRoundFacts[] = [];
-  const performanceFacts: PerformanceMapFacts[] = [];
+  const weaponFacts: WeaponMapFacts[] = [];
   for (const demo of demos) {
     mapFacts.push(projectTournamentMapFacts(demo));
-    performanceFacts.push(demo.performanceMapFacts);
+    weaponFacts.push(demo.weaponMapFacts);
     mergeLabels(labels, labelsForFacts(demo));
   }
   const mapStats = aggregateMapStats(mapFacts, { labels });
-  const performanceStats = aggregatePerformanceStats(performanceFacts, { labels });
-  return projectTournamentInsights(mapStats, performanceStats);
+  const weaponStats = aggregateWeaponStats(weaponFacts, { labels });
+  return projectTournamentInsights(mapStats, weaponStats);
 }
 
 export function buildTournamentInsights(demos: SeasonInsightsDemo[]): TournamentInsights {

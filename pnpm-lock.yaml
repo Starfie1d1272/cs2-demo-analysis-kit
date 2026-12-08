@@ -330,8 +330,8 @@ importers:
   packages/analytics:
     dependencies:
       '@cs2-toolkit/stats':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       '@cs2dak/cohort':
         specifier: workspace:*
         version: link:../cohort
@@ -416,8 +416,8 @@ importers:
   packages/core:
     dependencies:
       '@cs2-toolkit/stats':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       '@cs2dak/contract':
         specifier: workspace:*
         version: link:../contract
@@ -532,8 +532,8 @@ importers:
   packages/rivalhub-upload:
     dependencies:
       '@cs2-toolkit/stats':
-        specifier: 0.1.0
-        version: 0.1.0
+        specifier: 0.1.1
+        version: 0.1.1
       '@cs2dak/contract':
         specifier: workspace:*
         version: link:../contract
@@ -744,8 +744,8 @@ packages:
       react:
         optional: true
 
-  '@cs2-toolkit/stats@0.1.0':
-    resolution: {integrity: sha512-L+mUzDRHnpSDNc6R4dvnLyVEp5RXQOzUUmwsvGtGOqZCtQ0y5lh7NaC7KoMWaer+Ddg/tRgjTnuZE9NbEPq4Ew==}
+  '@cs2-toolkit/stats@0.1.1':
+    resolution: {integrity: sha512-EynJ8BeVeo23KIqovZfQ1pLajBVLZxLmuZ/0sX4h8DYdIfPSgb0fXP0s7cUp+FMqbqwRuolWtKltYZL8hRPvBA==}
     engines: {node: '>=22.0.0'}
 
   '@esbuild/aix-ppc64@0.28.2':
@@ -1932,7 +1932,7 @@ snapshots:
     optionalDependencies:
       react: 19.3.1
 
-  '@cs2-toolkit/stats@0.1.0': {}
+  '@cs2-toolkit/stats@0.1.1': {}
 
   '@esbuild/aix-ppc64@0.28.2':
     optional: true

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PerformanceMapFacts, RoundFact } from '@cs2-toolkit/stats';
+import type { RoundFact, WeaponMapFacts } from '@cs2-toolkit/stats';
 import type { TournamentFacts } from './tournament.js';
 import { buildTournamentInsightsFromFacts } from './tournament.js';
 
@@ -36,15 +36,12 @@ const rounds: RoundFact[] = [
 
 function factsForMap(mapName: string): TournamentFacts {
   const teamEntityKeys = { teamA: 'team-alpha', teamB: 'team-bravo' };
-  const performanceMapFacts: PerformanceMapFacts = {
+  const weaponMapFacts: WeaponMapFacts = {
     semanticProfile: 'test-profile',
     analysisVersion: 'test-version',
-    mapKey: `performance:${mapName}`,
+    mapKey: `weapon:${mapName}`,
     matchKey: 'match-1',
     mapName,
-    teamEntityKeys,
-    playerRounds: [],
-    objectives: [],
     playerWeapons: [],
   };
 
@@ -56,7 +53,7 @@ function factsForMap(mapName: string): TournamentFacts {
     players: [],
     rounds: [...rounds],
     teams: { teamA: 'Alpha', teamB: 'Bravo' },
-    performanceMapFacts,
+    weaponMapFacts,
   };
 }
 

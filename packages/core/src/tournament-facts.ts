@@ -7,7 +7,9 @@ import type {
   MapRoundFacts,
   PerformanceMapFacts,
   PerformancePlayerRoundFact,
+  PerformancePlayerWeaponFact,
   RoundFact,
+  WeaponMapFacts,
   WinLossCount,
 } from '@cs2-toolkit/stats';
 import {
@@ -79,7 +81,9 @@ export interface TournamentSourceFacts extends TournamentIdentity {
   mapName: string;
   players: Array<{ steamId64: string; teamKey: TeamKey }>;
   rounds: RoundFact[];
-  /** Core-owned ordered manpower state facts; absent only for old hand-built fixtures. */
+  /** Frozen per-map manpower advantage counts. */
+  manAdvantage?: Record<TeamKey, ManAdvantageCounts>;
+  /** Optional raw manpower state facts for hand-built fixtures; never persisted by Core. */
   manState?: PlayerRoundManStateFact[];
 }
 
@@ -96,6 +100,13 @@ export function extractTournamentSourceFacts(
     suppliedPerformanceFacts ?? input.performanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
   if (suppliedPerformanceFacts ?? input.performanceFacts)
     assertPlayerRoundPerformanceFacts(pkg, performanceFacts);
+  const rounds: RoundFact[] = pkg.rounds.map((roundRow) => ({
+    roundNumber: roundRow.roundNumber,
+    winnerSide: roundRow.winnerSide,
+    winnerTeamKey: roundRow.winnerTeamKey,
+    teamAEconomy: roundRow.teamAEconomy,
+    teamBEconomy: roundRow.teamBEconomy,
+  }));
   return {
     teamEntityKeys: { ...identity.teamEntityKeys },
     playerEntityKeys: { ...identity.playerEntityKeys },
@@ -105,14 +116,8 @@ export function extractTournamentSourceFacts(
       steamId64: player.steamId64,
       teamKey: player.teamKey,
     })),
-    rounds: pkg.rounds.map((roundRow) => ({
-      roundNumber: roundRow.roundNumber,
-      winnerSide: roundRow.winnerSide,
-      winnerTeamKey: roundRow.winnerTeamKey,
-      teamAEconomy: roundRow.teamAEconomy,
-      teamBEconomy: roundRow.teamBEconomy,
-    })),
-    manState: performanceFacts.manState,
+    rounds,
+    manAdvantage: collectMapManAdvantage(rounds, performanceFacts.manState),
   };
 }
 
@@ -158,16 +163,34 @@ function accumulateRoundManAdvantage(
   }
 }
 
+function cloneManAdvantageCounts(counts: ManAdvantageCounts): ManAdvantageCounts {
+  return Object.fromEntries(
+    MAN_ADVANTAGE_KEYS.map((key) => [key, { ...counts[key] }]),
+  ) as ManAdvantageCounts;
+}
+
+function collectMapManAdvantage(
+  rounds: readonly RoundFact[],
+  manStates: readonly PlayerRoundManStateFact[],
+): Record<TeamKey, ManAdvantageCounts> {
+  const manAdvantage = { teamA: zeroManAdvantageCounts(), teamB: zeroManAdvantageCounts() };
+  for (const row of rounds) {
+    accumulateRoundManAdvantage(manAdvantage, row, manStates);
+  }
+  return manAdvantage;
+}
+
 export function projectTournamentMapFacts(facts: TournamentSourceFacts): MapRoundFacts {
   assertTournamentIdentity(facts, facts.players);
   const rounds: RoundFact[] = [...facts.rounds]
     .sort((a, b) => a.roundNumber - b.roundNumber)
     .map((row) => ({ ...row }));
-  const manAdvantage = { teamA: zeroManAdvantageCounts(), teamB: zeroManAdvantageCounts() };
-  const manStates = facts.manState ?? [];
-  for (const row of facts.rounds) {
-    accumulateRoundManAdvantage(manAdvantage, row, manStates);
-  }
+  const manAdvantage = facts.manAdvantage
+    ? {
+        teamA: cloneManAdvantageCounts(facts.manAdvantage.teamA),
+        teamB: cloneManAdvantageCounts(facts.manAdvantage.teamB),
+      }
+    : collectMapManAdvantage(facts.rounds, facts.manState ?? []);
   return {
     semanticProfile: CORE_SEMANTIC_PROFILE,
     analysisVersion: CORE_ANALYSIS_VERSION,
@@ -222,6 +245,42 @@ function mapPlayerRounds(
   });
 }
 
+function extractPlayerWeaponFacts(
+  pkg: DemoPackage,
+  identity: TournamentIdentity,
+  performanceFacts: PlayerRoundPerformanceFacts,
+): PerformancePlayerWeaponFact[] {
+  const performanceBySteamId = aggregatePlayerRoundPerformanceFacts(performanceFacts);
+  return pkg.players.flatMap((packagePlayer) => {
+    const summary = performanceBySteamId.get(packagePlayer.steamId64);
+    return (summary?.weapons ?? []).map((weapon) => ({
+      playerEntityKey: identity.playerEntityKeys[packagePlayer.steamId64]!,
+      teamEntityKey: identity.teamEntityKeys[packagePlayer.teamKey],
+      weapon: weapon.weapon,
+      kills: weapon.kills,
+      headshotKills: weapon.headshotKills,
+    }));
+  });
+}
+
+export function projectTournamentWeaponMapFacts(
+  input: TournamentMapInput,
+  identity: TournamentIdentity,
+): WeaponMapFacts {
+  const { pkg } = input;
+  assertTournamentIdentity(identity, pkg.players);
+  const performanceFacts = input.performanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
+  if (input.performanceFacts) assertPlayerRoundPerformanceFacts(pkg, performanceFacts);
+  return {
+    semanticProfile: CORE_SEMANTIC_PROFILE,
+    analysisVersion: CORE_ANALYSIS_VERSION,
+    mapKey: `legacy-map:${input.matchId}:${pkg.match.mapName}`,
+    matchKey: input.matchId,
+    mapName: pkg.match.mapName,
+    playerWeapons: extractPlayerWeaponFacts(pkg, identity, performanceFacts),
+  };
+}
+
 /**
  * Adapt the existing Core single-map facts into the public tournament frozen
  * sufficient-fact contract. No detection is reimplemented here: opening,
@@ -236,7 +295,6 @@ export function projectTournamentPerformanceMapFacts(
   assertTournamentIdentity(identity, pkg.players);
   const performanceFacts = input.performanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
   if (input.performanceFacts) assertPlayerRoundPerformanceFacts(pkg, performanceFacts);
-  const performanceBySteamId = aggregatePlayerRoundPerformanceFacts(performanceFacts);
   const teamEntityKeys = {
     teamA: identity.teamEntityKeys.teamA,
     teamB: identity.teamEntityKeys.teamB,
@@ -265,16 +323,7 @@ export function projectTournamentPerformanceMapFacts(
         teamWonRound: player && round ? round.winnerTeamKey === player.teamKey : null,
       };
     });
-  const playerWeapons = pkg.players.flatMap((packagePlayer) => {
-    const summary = performanceBySteamId.get(packagePlayer.steamId64);
-    return (summary?.weapons ?? []).map((weapon) => ({
-      playerEntityKey: identity.playerEntityKeys[packagePlayer.steamId64]!,
-      teamEntityKey: teamEntityKeys[packagePlayer.teamKey],
-      weapon: weapon.weapon,
-      kills: weapon.kills,
-      headshotKills: weapon.headshotKills,
-    }));
-  });
+  const playerWeapons = extractPlayerWeaponFacts(pkg, identity, performanceFacts);
 
   return {
     semanticProfile: CORE_SEMANTIC_PROFILE,

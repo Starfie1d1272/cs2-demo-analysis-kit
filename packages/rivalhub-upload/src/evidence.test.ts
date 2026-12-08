@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { beforeAll, expect, it } from "vitest";
 import type { DemoPackage } from "@cs2dak/contract";
-import { aggregatePlayerRoundPerformanceFacts, buildPlayerRoundPerformanceFacts, extractTournamentSourceFacts, projectTournamentMapFacts } from "@cs2dak/core/evidence";
+import { aggregatePlayerRoundPerformanceFacts, buildPlayerRoundPerformanceFacts, extractTournamentSourceFacts, projectTournamentMapFacts, projectTournamentPerformanceMapFacts, projectTournamentWeaponMapFacts } from "@cs2dak/core/evidence";
 import { loadDemoPackageFromZip } from "@cs2dak/demo-io";
-import { aggregateMapStats } from "@cs2-toolkit/stats";
+import { aggregateMapStats, aggregatePerformanceStats, aggregateWeaponStats } from "@cs2-toolkit/stats";
 import { buildRivalHubDemoEvidenceV1, fixtureIdentity, fixtureTarget, resolveRivalHubParticipants, normalizeRivalHubDemoPackage } from "./evidence";
 
 let stableFixture: DemoPackage;
@@ -89,4 +89,25 @@ it("resolves a reversed online lineup and refuses an unrecognized member", () =>
   const outsider = { ...lineup[0]!, steamId64: "76561198000000099" };
   expect(() => resolveRivalHubParticipants(stableFixture, target, [outsider, ...lineup.slice(1)]))
     .toThrow("Demo 缺少在线名单成员");
+});
+
+it("matches narrow weapon stats with full performance global weapons on a real demo", () => {
+  const identity = {
+    teamEntityKeys: { teamA: target.entryAId, teamB: target.entryBId },
+    playerEntityKeys: Object.fromEntries([...identities()].map(([id, player]) => [id, player.steamId64])),
+  };
+  const labels = {
+    players: Object.fromEntries(stableFixture.players.map((player) => [identities().get(player.steamId64)!.steamId64, player.name])),
+  };
+  const full = aggregatePerformanceStats(
+    [projectTournamentPerformanceMapFacts({ matchId: "map-1", pkg: stableFixture }, identity)],
+    { labels },
+  );
+  const narrow = aggregateWeaponStats(
+    [projectTournamentWeaponMapFacts({ matchId: "map-1", pkg: stableFixture }, identity)],
+    { labels },
+  );
+  expect(narrow.weapons).toEqual(
+    full.weapons.map(({ killsPerRound: _killsPerRound, ...weapon }) => weapon),
+  );
 });
