@@ -28,7 +28,7 @@ export function MapAnnotationCanvas({
   onMarkerSelect,
 }: MapAnnotationCanvasProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const calibration = getMapCalibration(map.name);
+  const calibration = getMapCalibration(map.name, { revision: map.assetRevision });
   const lowerAvailable = !!(calibration && hasLowerLevel(calibration) && map.lowerRadarImageUrl);
   const url =
     level === 'lower' ? (lowerAvailable ? map.lowerRadarImageUrl : null) : map.radarImageUrl;

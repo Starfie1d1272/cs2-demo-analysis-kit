@@ -5,15 +5,20 @@ import {
   type RadarAssetProvider,
   type VerifiedMapAssets as RadarVerifiedMapAssets,
 } from '@cs2-toolkit/assets';
-import { getLatestSnapshot, resolveSnapshot } from '@cs2-toolkit/game-data';
-import { getMapCalibration, getMapDefinition, type MapCalibration } from '@cs2dak/maps/calibration';
+import {
+  getMapCalibration,
+  getMapDefinition,
+  resolveMapSnapshot,
+  type MapCalibration,
+} from '@cs2dak/maps/calibration';
 
 export const STUDIO_ASSETS_BASE_URL = './vendor/cs2-assets';
 
 export type StudioMapAssetStatus = 'Verified' | 'Reference' | 'Unavailable';
 
 export interface StudioMapAssetContext {
-  gameBuild?: number | string;
+  revision?: string | null;
+  gameBuild?: number | string | null;
   provider?: RadarAssetProvider | null;
 }
 
@@ -71,23 +76,16 @@ function unavailableResult(
 export function resolveStudioMapAssetsSync(
   mapName: string,
   provider: RadarAssetProvider,
-  context?: { gameBuild?: number | string },
+  context?: { revision?: string | null; gameBuild?: number | string | null },
 ): StudioMapAssetsResolution {
-  const gameBuild =
-    context?.gameBuild != null && String(context.gameBuild).trim() !== ''
-      ? String(context.gameBuild).trim()
-      : undefined;
-
-  let isExact = false;
-  let snapshot = getLatestSnapshot();
-  if (gameBuild) {
-    const snapshotResult = resolveSnapshot({ mode: 'historical', gameBuild });
-    if (snapshotResult.status === 'exact') {
-      isExact = true;
-      snapshot = snapshotResult.snapshot;
-    }
+  const hasBoundRevision = typeof context?.revision === 'string' && context.revision.trim() !== '';
+  const { snapshot, exact: isExact } = resolveMapSnapshot({
+    revision: context?.revision,
+    gameBuild: context?.gameBuild,
+  });
+  if (hasBoundRevision && !isExact) {
+    return unavailableResult('snapshot-unavailable');
   }
-
   const mapDef = getMapDefinition(mapName, snapshot);
   if (!mapDef) {
     return unavailableResult(isExact ? 'map-missing-in-snapshot' : 'unknown-map', {
@@ -145,7 +143,10 @@ export async function resolveStudioMapAssets(
     return unavailableResult('asset-provider-unavailable');
   }
 
-  return resolveStudioMapAssetsSync(mapName, provider, { gameBuild: context?.gameBuild });
+  return resolveStudioMapAssetsSync(mapName, provider, {
+    revision: context?.revision,
+    gameBuild: context?.gameBuild,
+  });
 }
 
 export interface StudioMapAssetsHookState extends StudioMapAssetsResolution {
@@ -154,7 +155,7 @@ export interface StudioMapAssetsHookState extends StudioMapAssetsResolution {
 
 export function useStudioMapAssets(
   mapName: string | null | undefined,
-  context?: { gameBuild?: number | string },
+  context?: { revision?: string | null; gameBuild?: number | string | null },
 ): StudioMapAssetsHookState {
   const [provider, setProvider] = useState<RadarAssetProvider | null>(() => cachedProvider);
   const [providerError, setProviderError] = useState<string | null>(null);
@@ -179,11 +180,15 @@ export function useStudioMapAssets(
     };
   }, [provider]);
 
+  const revision = context?.revision;
   const gameBuild = context?.gameBuild;
   return useMemo(() => {
     if (!mapName) return { loading: false, ...unavailableResult('missing-map-name') };
     if (providerError) return { loading: false, ...unavailableResult(providerError) };
     if (!provider) return { loading: true, ...unavailableResult('asset-provider-unavailable') };
-    return { loading: false, ...resolveStudioMapAssetsSync(mapName, provider, { gameBuild }) };
-  }, [mapName, provider, providerError, gameBuild]);
+    return {
+      loading: false,
+      ...resolveStudioMapAssetsSync(mapName, provider, { revision, gameBuild }),
+    };
+  }, [mapName, provider, providerError, revision, gameBuild]);
 }

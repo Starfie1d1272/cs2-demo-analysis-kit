@@ -1,3 +1,8 @@
+import {
+  getLatestSnapshot,
+  SnapshotConflictError,
+  type GameDataSnapshot,
+} from '@cs2-toolkit/game-data';
 import { describe, expect, it } from 'vitest';
 import {
   MAP_CALIBRATIONS,
@@ -6,6 +11,7 @@ import {
   getMapCalibration,
   getMapDefinition,
   hasLowerLevel,
+  resolveMapSnapshot,
   levelAt,
   worldToRadar,
 } from './calibration.js';
@@ -106,5 +112,78 @@ describe('calibration', () => {
     expect(ACTIVE_DUTY_MAPS).toContain('de_cache');
     expect(ACTIVE_DUTY_MAPS).not.toContain('de_overpass');
     expect(SPATIAL_ASSET_MAPS).toContain('de_overpass');
+  });
+
+  it('resolves historical snapshots by revision or gameBuild and falls back safely on unknown selectors', () => {
+    const byBuild = resolveMapSnapshot({ gameBuild: '26879581' });
+    expect(byBuild.exact).toBe(true);
+    expect(byBuild.revision).toBe('2026-11-23-build-26879581');
+
+    const byRevision = resolveMapSnapshot({ revision: byBuild.revision });
+    expect(byRevision.exact).toBe(true);
+    expect(byRevision.snapshot).toBe(byBuild.snapshot);
+
+    const unknown = resolveMapSnapshot({ revision: 'unknown-historical-rev' });
+    expect(unknown.exact).toBe(false);
+    expect(unknown.revision).toBe(byBuild.revision);
+
+    expect(getMapCalibration('de_nuke', { revision: byBuild.revision })).toBe(
+      MAP_CALIBRATIONS.de_nuke,
+    );
+    expect(getMapDefinition('de_nuke', { gameBuild: '26879581' })?.id).toBe('de_nuke');
+    // Unknown revision + known gameBuild honors exact gameBuild rather than degrading to latest
+    const unknownRevKnownBuild = resolveMapSnapshot({
+      revision: 'unknown-historical-rev',
+      gameBuild: '26879581',
+    });
+    expect(unknownRevKnownBuild.exact).toBe(true);
+    expect(unknownRevKnownBuild.revision).toBe(byBuild.revision);
+    // Explicit bound revision fails closed rather than silently falling back to latest
+    expect(getMapCalibration('de_nuke', { revision: 'unknown-historical-rev' })).toBeNull();
+    expect(getMapDefinition('de_nuke', { revision: 'unknown-historical-rev' })).toBeNull();
+    // Unbound / legacy callers without a revision still use the reference (latest) calibration
+    expect(getMapCalibration('de_nuke', { revision: null })).toBe(MAP_CALIBRATIONS.de_nuke);
+    expect(() =>
+      resolveMapSnapshot({ revision: byBuild.revision, gameBuild: '99999999' }),
+    ).toThrow(SnapshotConflictError);
+  });
+
+  it('uses distinct historical map calibration rather than latest when a historical snapshot differs', () => {
+    const latest = getLatestSnapshot();
+    const baseNuke = latest.maps.maps.de_nuke!;
+    const historicalSnapshot: GameDataSnapshot = {
+      ...latest,
+      manifest: { ...latest.manifest, revision: '2024-01-01-historical-nuke' },
+      maps: {
+        ...latest.maps,
+        maps: {
+          ...latest.maps.maps,
+          de_nuke: {
+            ...baseNuke,
+            calibration: {
+              ...baseNuke.calibration,
+              posX: -3000,
+              posY: 2500,
+              scale: 6,
+              splitZ: -400,
+            },
+          },
+        },
+      },
+    };
+
+    const histCal = getMapCalibration('de_nuke', historicalSnapshot)!;
+    expect(histCal).not.toBe(MAP_CALIBRATIONS.de_nuke);
+    expect(histCal.posX).toBe(-3000);
+    expect(histCal.scale).toBe(6);
+    expect(histCal.lowerLevelMaxUnits).toBe(-400);
+    // z = -450 is lower under historical splitZ (-400), but upper under latest splitZ (-495)
+    expect(levelAt(-450, histCal)).toBe('lower');
+    expect(levelAt(-450, MAP_CALIBRATIONS.de_nuke!)).toBe('upper');
+    expect(worldToRadar({ x: -3000, y: 2500 }, histCal)).toEqual({
+      x: 0,
+      y: 0,
+      outOfBounds: false,
+    });
   });
 });

@@ -73,7 +73,7 @@ export function normalizeReplayViewState(
     state?.roundNumber === round.roundNumber && Number.isFinite(state.tick)
       ? state.tick
       : round.freezeEndTick;
-  const calibration = getMapCalibration(map.name);
+  const calibration = getMapCalibration(map.name, { revision: map.assetRevision });
   return {
     roundNumber: round.roundNumber,
     tick: Math.max(round.startTick, Math.min(endTick, Math.round(tick))),

@@ -92,7 +92,9 @@ export function PlaybookLectureView({
     loaded.generation === analysis.generation
       ? loaded.model
       : null;
-  const replayAssets = useStudioMapAssets(model?.map.view.name);
+  const replayAssets = useStudioMapAssets(model?.map.view.name, {
+    revision: model?.map.view.assetRevision,
+  });
   const detail =
     evidence && model?.rounds.find((r) => r.roundNumber === evidence.evidence.roundNumber);
   const previousReplay = state.replayEntryId === resolution?.currentEntryId ? state.replay : null;

@@ -151,7 +151,12 @@ export interface RadarFieldCanvasProps {
   field: RadarFieldView;
   /** 非空 = 差分模式（队伍 − 赛事地图基线）：防守漏洞 / 进攻防守倾向。 */
   baseline?: RadarFieldView | null;
-  map: { name: string; radarImageUrl?: string | null; lowerRadarImageUrl?: string | null };
+  map: {
+    name: string;
+    radarImageUrl?: string | null;
+    lowerRadarImageUrl?: string | null;
+    assetRevision?: string | null;
+  };
   state?: RadarFieldCanvasState;
   onStateChange?: (state: RadarFieldCanvasState) => void;
 }
@@ -184,7 +189,7 @@ export function RadarFieldCanvas({
     update({ second: typeof value === 'function' ? value(currentRef.current.second) : value });
   const [playing, setPlaying] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const calibration = getMapCalibration(map.name);
+  const calibration = getMapCalibration(map.name, { revision: map.assetRevision });
   const dualLevel = !!(calibration && hasLowerLevel(calibration) && map.lowerRadarImageUrl);
 
   const isDiff = !!baseline;

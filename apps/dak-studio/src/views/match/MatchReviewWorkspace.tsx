@@ -65,7 +65,9 @@ export function MatchReviewWorkspace({
   onStateChange: (next: MatchWorkspaceState) => void;
 }) {
   const state = normalizeMatchWorkspaceState(model, input);
-  const replayAssets = useStudioMapAssets(model.map.view.name);
+  const replayAssets = useStudioMapAssets(model.map.view.name, {
+    revision: model.map.view.assetRevision,
+  });
   const setView = (view: WorkspaceView) =>
     onStateChange({
       ...state,

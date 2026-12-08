@@ -27,7 +27,11 @@ async function checkVersion(target, requestTimeoutMs, registryUrl) {
   } catch (error) {
     if (error instanceof SyntaxError)
       return { state: 'error', reason: 'registry returned invalid JSON' };
-    return { state: 'pending', reason: `registry request failed: ${error.message}` };
+    return {
+      state: 'pending',
+      reason: `registry request failed: ${error.message}`,
+      timedOut: error?.name === 'TimeoutError',
+    };
   }
 }
 
@@ -53,11 +57,28 @@ export async function waitForRegistryVersions(
   while (pending.length > 0) {
     const remaining = Math.floor(deadline - performance.now());
     if (remaining <= 0) break;
+    const deadlineClipped = remaining < requestTimeoutMs;
     const results = await Promise.all(
-      pending.map(async ({ target }) => ({
-        target,
-        ...(await checkVersion(target, Math.min(requestTimeoutMs, remaining), registryUrl)),
-      })),
+      pending.map(async ({ target, reason: previousReason }) => {
+        const outcome = await checkVersion(
+          target,
+          Math.min(requestTimeoutMs, remaining),
+          registryUrl,
+        );
+        if (
+          outcome.state === 'pending' &&
+          outcome.timedOut &&
+          deadlineClipped &&
+          previousReason !== 'not checked'
+        ) {
+          return { target, state: 'pending', reason: previousReason };
+        }
+        return {
+          target,
+          state: outcome.state,
+          ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
+        };
+      }),
     );
     pending = [];
     for (const result of results) {

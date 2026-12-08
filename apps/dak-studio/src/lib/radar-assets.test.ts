@@ -88,4 +88,21 @@ describe('radar-assets', () => {
     expect(missing.calibration).toBeNull();
     expect(missing.upperUrl).toBeNull();
   });
+
+  it('reuses a bound revision and fails closed when an unknown bound revision is requested', () => {
+    const latestRevision = getLatestSnapshot().manifest.revision;
+    const bound = resolveStudioMapAssetsSync('de_nuke', provider, { revision: latestRevision });
+    expect(bound.status).toBe('Verified');
+    expect(bound.revision).toBe(latestRevision);
+    expect(bound.verifiedAssets).not.toBeNull();
+
+    const unknownBound = resolveStudioMapAssetsSync('de_nuke', provider, {
+      revision: 'unknown-historical-rev',
+    });
+    expect(unknownBound.status).toBe('Unavailable');
+    expect(unknownBound.reason).toBe('snapshot-unavailable');
+    expect(unknownBound.provider).toBeNull();
+    expect(unknownBound.verifiedAssets).toBeNull();
+    expect(unknownBound.calibration).toBeNull();
+  });
 });

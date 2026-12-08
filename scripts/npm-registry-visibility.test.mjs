@@ -94,7 +94,7 @@ test("shared deadline preserves partial confirmation and aborts hanging response
 
 test("persistent 404 reaches deadline", async t => {
   const opts = await fixture(t, (_req, res) => respond(res, 404));
-  const result = await waitForRegistryVersions([target], { ...opts, timeoutMs: 100 });
+  const result = await waitForRegistryVersions([target], { ...opts, timeoutMs: 100, intervalMs: 40 });
   assert.equal(result.confirmed.length, 0);
   assert.match(result.pending[0].reason, /HTTP 404/);
 });

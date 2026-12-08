@@ -318,4 +318,27 @@ describe('buildRadarReplayTimeline', () => {
     expect(normalizeReplayViewState(replay, map, { ...state!, tick: 750 })?.tick).toBe(701);
     expect(timeMsToTick(tickToTimeMs(650, 640, 64), 640, 64)).toBe(650);
   });
+
+  it('does not fall back to latest calibration when a bound assetRevision is unknown', () => {
+    const replay = workspaceReplaySchema.parse(oldReplay);
+    const unknownRevisionMap = { ...map, assetRevision: 'unknown-historical-rev' };
+
+    const timeline = buildRadarReplayTimeline({
+      replay,
+      round: replay.rounds[0],
+      map: unknownRevisionMap,
+      playerNumbers,
+    });
+    expect(timeline).toEqual({ mapId: map.name, samples: [] });
+
+    const state = normalizeReplayViewState(replay, unknownRevisionMap, {
+      roundNumber: 3,
+      tick: 643,
+      playing: false,
+      speed: 1,
+      layers: { trace: false, killLines: true, grenades: true },
+      level: 'lower',
+    });
+    expect(state?.level).toBe('upper');
+  });
 });
