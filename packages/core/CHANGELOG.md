@@ -1,5 +1,16 @@
 # @cs2dak/core
 
+## 5.0.0
+
+### Major Changes
+
+- 703541e: 将回合与选手表现统计迁移至 `@cs2-toolkit/stats`，并移除已被替代的 `@cs2dak/tournament`。Core 与 Analytics 的冻结统计类型及公开分析模型随之切换。
+
+### Patch Changes
+
+- Updated dependencies [ce4fc64]
+  - @cs2dak/contract@3.0.1
+
 ## 4.0.0
 
 ### Major Changes
@@ -33,6 +44,7 @@
 - 770c4c4: 将单图 frozen Tournament economy/performance 数据投影收口到现有 Core，显示队名与昵称不再决定身份；Presentation 保留显示包装并直接消费同一投影。
 
   兼容性变化：手写 TournamentFacts 必须提供完整 stable team/player IDs；两个不同 ID 的同名队伍不再隐式合并。相同 ID 改名仍归并。未绑定本地 Demo 使用 match-scoped 观察身份；Studio 派生缓存需要本地回填。
+
 - 0296acf: 公开 richKillDiagnostics 计数与能力原因，与现有 richKills 可用性共用唯一判断，保持空事件和部分能力语义不变。
 
 ### Patch Changes
@@ -40,9 +52,11 @@
 - 126f3af: 保留可选输入的缺失、主动跳过、损坏及读取失败诊断；上传阵容和目标选择的降级路径保留脱敏原因，诊断不改变解析、匹配或证据统计。
 
   JSON 解析诊断仅保留异常类别、固定原因类别与安全数字位置，不保留原文摘录、token 字符或异常链。
+
 - 31b461f: 公共包统一发布编译后的 ESM 与 declarations，保留既有 root/subpath API；React theme.css 继续公开并保留 CSS side effect。移除 tournament 发布产物中的测试文件，保持零 runtime dependency。真实 tgz 的逐包 Node ESM、strict NodeNext 与完整传递依赖 consumer gate 在 CI/publish 前执行；不修改分析算法、稳定身份或 UI。
 
   在 DAK build 中将精确的 cs2-demo-format@3.1.0 / @rivalhub/rival-rating@0.3.0 原版 registry 源码生成 ESM dependency 模块，仅重写 DAK 生成 JS 的依赖路径；保留模块身份、上游唯一语义 owner 与 MIT notices，声明引用相同精确版本。附源码哈希/原包 integrity/许可证 provenance，消除上游 source-only npm 入口造成的 Node 闭包阻塞，不修改原分析公式或 schema。
+
 - a4c0760: 新增窄范围 Evidence QA 与 Tournament 适配入口，供共享 RivalHub 上传客户端使用。
 - b1a9523: 共享 schema 升级到 Zod 4，保持原有稀疏指标字典与字段校验行为；使用新版稳定运行依赖，并验证分析、赛事与界面合同。
 - Updated dependencies [eaca7aa]

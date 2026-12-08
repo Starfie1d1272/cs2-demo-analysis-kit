@@ -1,5 +1,31 @@
 # @cs2dak/react
 
+## 3.0.0
+
+### Major Changes
+
+- 57f1632: Make SeasonLeaderboard view and table sorting controlled. Supply viewKey, tableState, onViewKeyChange, and onTableStateChange; reset sorting to the selected view’s default when changing view.
+- 560a572: Make DataTable and ReplayViewer controlled; remove MatchWorkspace, MatchWorkspaceProps, ReplayTarget, legacy replay/table state props, and STUDIO_TABLE_CLASSES. See docs/migrations/react-controlled-state.md. Presentation adds lightweight state contracts and normalization helpers.
+
+### Minor Changes
+
+- d9539ee: 允许宿主保存和恢复雷达覆盖场的模式、时间和地图层级。
+- 186f3fa: Expose DataTable sorting and the map-role table sort accessors so consumers can project the complete displayed results using the same ordering.
+- 765410e: 增加地图标记展示合同和可复用标记画布。
+
+### Patch Changes
+
+- f2e32e9: Correct string sort direction and make sortable table headers keyboard accessible.
+- 66336b2: 地图标记提供可见选中状态和可读标签；只读画布不再显示无法操作的标记按钮。
+- 02401ac: 更新 lucide-react 至 1.86.0。
+- 3e46af1: 覆盖场样本数使用适用于全部经济条件的“回合”标签。
+- Updated dependencies [98c3d50]
+- Updated dependencies [e6da5be]
+- Updated dependencies [560a572]
+- Updated dependencies [d9539ee]
+- Updated dependencies [765410e]
+  - @cs2dak/presentation@5.0.0
+
 ## 2.0.0
 
 ### Major Changes
@@ -30,6 +56,7 @@
 - 31b461f: 公共包统一发布编译后的 ESM 与 declarations，保留既有 root/subpath API；React theme.css 继续公开并保留 CSS side effect。移除 tournament 发布产物中的测试文件，保持零 runtime dependency。真实 tgz 的逐包 Node ESM、strict NodeNext 与完整传递依赖 consumer gate 在 CI/publish 前执行；不修改分析算法、稳定身份或 UI。
 
   在 DAK build 中将精确的 cs2-demo-format@3.1.0 / @rivalhub/rival-rating@0.3.0 原版 registry 源码生成 ESM dependency 模块，仅重写 DAK 生成 JS 的依赖路径；保留模块身份、上游唯一语义 owner 与 MIT notices，声明引用相同精确版本。附源码哈希/原包 integrity/许可证 provenance，消除上游 source-only npm 入口造成的 Node 闭包阻塞，不修改原分析公式或 schema。
+
 - b1a9523: 共享 schema 升级到 Zod 4，保持原有稀疏指标字典与字段校验行为；使用新版稳定运行依赖，并验证分析、赛事与界面合同。
 - Updated dependencies [770c4c4]
 - Updated dependencies [eaca7aa]

@@ -1,5 +1,18 @@
 # @cs2dak/presentation
 
+## 5.0.0
+
+### Major Changes
+
+- 98c3d50: Remove the unused legacy match report Markdown formatter. Studio exports the current analysis result instead.
+
+### Minor Changes
+
+- e6da5be: Expose canonical utility throwers and clutch facts in match round facets.
+- 560a572: Make DataTable and ReplayViewer controlled; remove MatchWorkspace, MatchWorkspaceProps, ReplayTarget, legacy replay/table state props, and STUDIO_TABLE_CLASSES. See docs/migrations/react-controlled-state.md. Presentation adds lightweight state contracts and normalization helpers.
+- d9539ee: 允许宿主保存和恢复雷达覆盖场的模式、时间和地图层级。
+- 765410e: 增加地图标记展示合同和可复用标记画布。
+
 ## 4.0.0
 
 ### Major Changes
@@ -35,6 +48,7 @@
 - 31b461f: 公共包统一发布编译后的 ESM 与 declarations，保留既有 root/subpath API；React theme.css 继续公开并保留 CSS side effect。移除 tournament 发布产物中的测试文件，保持零 runtime dependency。真实 tgz 的逐包 Node ESM、strict NodeNext 与完整传递依赖 consumer gate 在 CI/publish 前执行；不修改分析算法、稳定身份或 UI。
 
   在 DAK build 中将精确的 cs2-demo-format@3.1.0 / @rivalhub/rival-rating@0.3.0 原版 registry 源码生成 ESM dependency 模块，仅重写 DAK 生成 JS 的依赖路径；保留模块身份、上游唯一语义 owner 与 MIT notices，声明引用相同精确版本。附源码哈希/原包 integrity/许可证 provenance，消除上游 source-only npm 入口造成的 Node 闭包阻塞，不修改原分析公式或 schema。
+
 - a4c0760: 新增窄范围 Evidence QA 与 Tournament 适配入口，供共享 RivalHub 上传客户端使用。
 - Updated dependencies [770c4c4]
 - Updated dependencies [eaca7aa]
