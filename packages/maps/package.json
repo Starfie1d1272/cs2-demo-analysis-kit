@@ -30,7 +30,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "dependencies": {
-    "@cs2-toolkit/game-data": "0.2.0"
+    "@cs2-toolkit/game-data": "0.2.1"
   },
   "scripts": {
     "build": "node ../../scripts/build-public-package.mjs"

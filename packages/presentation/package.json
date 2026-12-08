@@ -41,7 +41,7 @@
     }
   },
   "dependencies": {
-    "@cs2-toolkit/game-data": "0.2.0",
+    "@cs2-toolkit/game-data": "0.2.1",
     "@cs2dak/maps": "workspace:*",
     "zod": "^4.6.7"
   },

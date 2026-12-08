@@ -1,4 +1,8 @@
-import { SnapshotConflictError } from '@cs2-toolkit/game-data';
+import {
+  getLatestSnapshot,
+  SnapshotConflictError,
+  type GameDataSnapshot,
+} from '@cs2-toolkit/game-data';
 import { describe, expect, it } from 'vitest';
 import {
   MAP_CALIBRATIONS,
@@ -127,8 +131,58 @@ describe('calibration', () => {
       MAP_CALIBRATIONS.de_nuke,
     );
     expect(getMapDefinition('de_nuke', { gameBuild: '26879581' })?.id).toBe('de_nuke');
+    // Unknown revision + known gameBuild honors exact gameBuild rather than degrading to latest
+    const unknownRevKnownBuild = resolveMapSnapshot({
+      revision: 'unknown-historical-rev',
+      gameBuild: '26879581',
+    });
+    expect(unknownRevKnownBuild.exact).toBe(true);
+    expect(unknownRevKnownBuild.revision).toBe(byBuild.revision);
+    // Strict mode refuses silent latest fallback for an unresolved bound revision
+    expect(
+      getMapCalibration('de_nuke', { revision: 'unknown-historical-rev', strict: true }),
+    ).toBeNull();
     expect(() =>
       resolveMapSnapshot({ revision: byBuild.revision, gameBuild: '99999999' }),
     ).toThrow(SnapshotConflictError);
+  });
+
+  it('uses distinct historical map calibration rather than latest when a historical snapshot differs', () => {
+    const latest = getLatestSnapshot();
+    const baseNuke = latest.maps.maps.de_nuke!;
+    const historicalSnapshot: GameDataSnapshot = {
+      ...latest,
+      manifest: { ...latest.manifest, revision: '2024-01-01-historical-nuke' },
+      maps: {
+        ...latest.maps,
+        maps: {
+          ...latest.maps.maps,
+          de_nuke: {
+            ...baseNuke,
+            calibration: {
+              ...baseNuke.calibration,
+              posX: -3000,
+              posY: 2500,
+              scale: 6,
+              splitZ: -400,
+            },
+          },
+        },
+      },
+    };
+
+    const histCal = getMapCalibration('de_nuke', historicalSnapshot)!;
+    expect(histCal).not.toBe(MAP_CALIBRATIONS.de_nuke);
+    expect(histCal.posX).toBe(-3000);
+    expect(histCal.scale).toBe(6);
+    expect(histCal.lowerLevelMaxUnits).toBe(-400);
+    // z = -450 is lower under historical splitZ (-400), but upper under latest splitZ (-495)
+    expect(levelAt(-450, histCal)).toBe('lower');
+    expect(levelAt(-450, MAP_CALIBRATIONS.de_nuke!)).toBe('upper');
+    expect(worldToRadar({ x: -3000, y: 2500 }, histCal)).toEqual({
+      x: 0,
+      y: 0,
+      outOfBounds: false,
+    });
   });
 });
