@@ -45,6 +45,13 @@ function factsForMap(mapName: string): TournamentFacts {
     playerWeapons: [],
   };
 
+  const zeroManAdvantage = {
+    '5v4': { opportunities: 0, wins: 0 },
+    '4v5': { opportunities: 0, wins: 0 },
+    '5v3': { opportunities: 0, wins: 0 },
+    '3v5': { opportunities: 0, wins: 0 },
+  };
+
   return {
     matchId: 'match-1',
     mapName,
@@ -52,6 +59,7 @@ function factsForMap(mapName: string): TournamentFacts {
     playerEntityKeys: {},
     players: [],
     rounds: [...rounds],
+    manAdvantage: { teamA: zeroManAdvantage, teamB: zeroManAdvantage },
     teams: { teamA: 'Alpha', teamB: 'Bravo' },
     weaponMapFacts,
   };

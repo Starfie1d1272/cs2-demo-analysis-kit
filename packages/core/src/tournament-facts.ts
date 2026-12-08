@@ -81,10 +81,7 @@ export interface TournamentSourceFacts extends TournamentIdentity {
   mapName: string;
   players: Array<{ steamId64: string; teamKey: TeamKey }>;
   rounds: RoundFact[];
-  /** Frozen per-map manpower advantage counts. */
-  manAdvantage?: Record<TeamKey, ManAdvantageCounts>;
-  /** Optional raw manpower state facts for hand-built fixtures; never persisted by Core. */
-  manState?: PlayerRoundManStateFact[];
+  manAdvantage: Record<TeamKey, ManAdvantageCounts>;
 }
 
 const MAN_ADVANTAGE_KEYS = ['5v4', '4v5', '5v3', '3v5'] as const satisfies readonly ManAdvantage[];
@@ -163,12 +160,6 @@ function accumulateRoundManAdvantage(
   }
 }
 
-function cloneManAdvantageCounts(counts: ManAdvantageCounts): ManAdvantageCounts {
-  return Object.fromEntries(
-    MAN_ADVANTAGE_KEYS.map((key) => [key, { ...counts[key] }]),
-  ) as ManAdvantageCounts;
-}
-
 function collectMapManAdvantage(
   rounds: readonly RoundFact[],
   manStates: readonly PlayerRoundManStateFact[],
@@ -182,15 +173,6 @@ function collectMapManAdvantage(
 
 export function projectTournamentMapFacts(facts: TournamentSourceFacts): MapRoundFacts {
   assertTournamentIdentity(facts, facts.players);
-  const rounds: RoundFact[] = [...facts.rounds]
-    .sort((a, b) => a.roundNumber - b.roundNumber)
-    .map((row) => ({ ...row }));
-  const manAdvantage = facts.manAdvantage
-    ? {
-        teamA: cloneManAdvantageCounts(facts.manAdvantage.teamA),
-        teamB: cloneManAdvantageCounts(facts.manAdvantage.teamB),
-      }
-    : collectMapManAdvantage(facts.rounds, facts.manState ?? []);
   return {
     semanticProfile: CORE_SEMANTIC_PROFILE,
     analysisVersion: CORE_ANALYSIS_VERSION,
@@ -198,8 +180,8 @@ export function projectTournamentMapFacts(facts: TournamentSourceFacts): MapRoun
     matchKey: facts.matchId,
     mapName: facts.mapName,
     teamEntityKeys: facts.teamEntityKeys,
-    rounds,
-    manAdvantage,
+    rounds: facts.rounds,
+    manAdvantage: facts.manAdvantage,
   };
 }
 
