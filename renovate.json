@@ -1,4 +1,24 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>Starfie1d1272/.github"]
+  "extends": ["github>Starfie1d1272/.github"],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Pinned native cs2df release in scripts/fetch-cs2df-bin.mjs",
+      "fileMatch": ["^scripts/fetch-cs2df-bin\\.mjs$"],
+      "matchStrings": ["const CS2DF_EXACT_VERSION = '(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)';"],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "Starfie1d1272/cs2-demo-format",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["Starfie1d1272/cs2-demo-format"],
+      "schedule": ["at any time"],
+      "minimumReleaseAge": "0 days",
+      "automerge": false
+    }
+  ]
 }

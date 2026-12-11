@@ -9,9 +9,34 @@ on:
         description: "已存在的 vX.Y.Z tag（仅用于失败后的安全重试）"
         required: true
         type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "待发布的 vX.Y.Z tag"
+        required: true
+        type: string
+      sha:
+        description: "tag 必须指向的提交 SHA（留空则跳过校验）"
+        required: false
+        type: string
+        default: ""
+    secrets:
+      R2_ACCESS_KEY_ID:
+        required: true
+      R2_SECRET_ACCESS_KEY:
+        required: true
+      R2_ENDPOINT:
+        required: true
+      R2_BUCKET:
+        required: true
 
 permissions:
   contents: read
+
+# 自动发版、手动打 tag 与失败重试共享同一把锁，避免并发覆盖 stable 指针。
+concurrency:
+  group: desktop-stable-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -32,6 +57,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
+
+      - name: Verify tag points at the expected commit
+        if: inputs.sha
+        env:
+          EXPECTED_SHA: ${{ inputs.sha }}
+        run: |
+          actual="$(git rev-parse HEAD)"
+          if [[ "$actual" != "$EXPECTED_SHA" ]]; then
+            echo "::error::refs/tags/${RELEASE_TAG} points at ${actual}, expected ${EXPECTED_SHA}"
+            exit 1
+          fi
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

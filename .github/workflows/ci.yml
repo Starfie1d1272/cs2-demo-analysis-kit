@@ -47,6 +47,9 @@ jobs:
               - 'package.json'
               - '.node-version'
               - '.github/workflows/npm-publish.yml'
+              - '.github/workflows/release.yml'
+              - '.github/workflows/auto-release-desktop.yml'
+              - 'renovate.json'
               - 'pnpm-lock.yaml'
               - 'pnpm-workspace.yaml'
               - 'tsconfig*.json'
@@ -100,6 +103,8 @@ jobs:
       - run: pnpm check:package-boundaries
 
       - run: node --test scripts/npm-registry-visibility.test.mjs
+
+      - run: node --test scripts/release-automation.test.mjs
 
       - name: Cold serial build before typecheck and tests
         run: pnpm build:serial

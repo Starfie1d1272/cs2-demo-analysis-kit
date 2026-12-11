@@ -101,6 +101,19 @@ jobs:
       - name: Build Studio
         run: bash scripts/package.sh
 
+      - name: Verify packaged cs2df version
+        run: |
+          node --input-type=module - "$RUNNER_OS" <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { CS2DF_EXACT_VERSION } from './scripts/fetch-cs2df-bin.mjs';
+          const bin = process.argv[2] === 'Windows' ? 'cs2df.exe' : 'cs2df';
+          const out = execFileSync(`python/packaging/bin/${bin}`, ['--version'], { encoding: 'utf8' }).trim();
+          if (out !== `cs2df ${CS2DF_EXACT_VERSION}`) {
+            throw new Error(`Packaged cs2df mismatch: expected cs2df ${CS2DF_EXACT_VERSION}, got: ${out}`);
+          }
+          console.log(`Verified packaged cs2df ${CS2DF_EXACT_VERSION}`);
+          NODE
+
       - name: Collect Studio DMG
         if: runner.os == 'macOS'
         run: |
