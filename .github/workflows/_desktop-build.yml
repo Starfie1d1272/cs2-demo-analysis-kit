@@ -13,9 +13,9 @@ on:
         type: boolean
         default: false
       sha:
-        description: "可选：要求 checkout 的 HEAD 精确等于该提交 SHA"
+        description: '可选：要求 checkout 的 HEAD 精确等于该提交 SHA'
         type: string
-        default: ""
+        default: ''
 
 permissions:
   contents: read
@@ -35,7 +35,7 @@ jobs:
       DESKTOP_TAG: ${{ inputs.tag }}
       PACKAGE_CANDIDATE_TAG: ${{ inputs.candidate && inputs.tag || '' }}
       PACKAGE_RELEASE_TAG: ${{ !inputs.candidate && inputs.tag || '' }}
-      PACKAGE_SKIP_VERSION_SYNC: "1"
+      PACKAGE_SKIP_VERSION_SYNC: '1'
       UV_MANAGED_PYTHON: 'true'
     steps:
       - name: Exclude workspace from Windows Defender
@@ -118,9 +118,9 @@ jobs:
             root="python/dist/dak-studio-$id"
           fi
           if [[ "$RUNNER_OS" == macOS ]]; then
-            frozen="$root/DAK Studio.app/Contents/MacOS/bin/cs2df"
+            frozen="$root/DAK Studio.app/Contents/Frameworks/bin/cs2df"
           else
-            frozen="$root/dak-studio/bin/cs2df.exe"
+            frozen="$root/dak-studio/_internal/bin/cs2df.exe"
           fi
           node --input-type=module - "$frozen" <<'NODE'
           import { execFileSync } from 'node:child_process';
@@ -254,9 +254,9 @@ jobs:
         if: ${{ !inputs.candidate }}
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
-            frozen="python/dist/RivalHub Demo Uploader.app/Contents/MacOS/bin/cs2df"
+            frozen="python/dist/RivalHub Demo Uploader.app/Contents/Frameworks/bin/cs2df"
           else
-            frozen="python/dist/rivalhub-demo-uploader/bin/cs2df.exe"
+            frozen="python/dist/rivalhub-demo-uploader/_internal/bin/cs2df.exe"
           fi
           node --input-type=module - "$frozen" <<'NODE'
           import { execFileSync } from 'node:child_process';

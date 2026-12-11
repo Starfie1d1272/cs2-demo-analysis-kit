@@ -15,6 +15,7 @@ permissions:
 concurrency:
   group: desktop-auto-release-detect
   cancel-in-progress: false
+  queue: max
 
 jobs:
   detect:

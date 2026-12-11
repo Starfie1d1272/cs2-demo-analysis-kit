@@ -124,14 +124,33 @@ test("stable promotion lock is held only by release.yml and latest is promoted l
   assert.equal(groupOf(auto), "desktop-auto-release-detect");
   assert.equal(groupOf(release), "desktop-stable-release");
   assert.notEqual(groupOf(auto), groupOf(release));
+  for (const [name, text] of [["auto-release-desktop.yml", auto], ["release.yml", release]]) {
+    assert.match(text, /cancel-in-progress: false\n\s*queue: max/, `${name} must queue pending runs`);
+  }
 
   const makeLatest = release.indexOf("make_latest: false");
-  const publishManifests = release.indexOf("publish_manifest dist/latest-v2.json latest-v2.json");
+  const promoteJob = release.indexOf("\n  promote:");
+  const publishManifests = release.indexOf('publish_manifest "$RUNNER_TEMP/r2/latest-v2.json" latest-v2.json');
   const promoteLatest = release.indexOf('gh release edit "$RELEASE_TAG" --latest');
   assert.ok(makeLatest > -1, "release.yml must not mark the new release latest on creation");
-  assert.ok(publishManifests > makeLatest, "stable manifests are published after the release is created");
+  assert.ok(promoteJob > makeLatest, "promote job runs after the release job creates the GitHub Release");
+  assert.match(release.slice(promoteJob), /needs: release/);
+  assert.ok(publishManifests > promoteJob, "stable manifests are published by the promote job");
   assert.ok(promoteLatest > publishManifests, "GitHub latest is promoted after stable manifests are published");
   assert.match(release, /uploader-manifest\.json/);
+});
+
+test("frozen cs2df checks target the PyInstaller 6 layout", () => {
+  const build = readFileSync(join(repoRoot, ".github", "workflows", "_desktop-build.yml"), "utf8");
+  for (const frozen of [
+    "DAK Studio.app/Contents/Frameworks/bin/cs2df",
+    "dak-studio/_internal/bin/cs2df.exe",
+    "RivalHub Demo Uploader.app/Contents/Frameworks/bin/cs2df",
+    "rivalhub-demo-uploader/_internal/bin/cs2df.exe",
+  ]) {
+    assert.ok(build.includes(frozen), `_desktop-build.yml must verify ${frozen}`);
+  }
+  assert.ok(!build.includes("Contents/MacOS/bin/cs2df"), "macOS frozen path must not use the pre-PyInstaller 6 layout");
 });
 
 test("fully synced tree with changelog notes is release ready", t => {
