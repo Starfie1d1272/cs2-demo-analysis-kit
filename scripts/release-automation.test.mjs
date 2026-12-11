@@ -140,6 +140,24 @@ test("stable promotion lock is held only by release.yml and latest is promoted l
   assert.match(release, /uploader-manifest\.json/);
 });
 
+test("promote reads every R2 stable entry point directly before promoting", () => {
+  const release = readFileSync(join(repoRoot, ".github", "workflows", "release.yml"), "utf8");
+  const monotonic = release.slice(
+    release.indexOf("Verify monotonic promotion"),
+    release.indexOf("Verify public assets and manifests"),
+  );
+  assert.ok(monotonic.startsWith("Verify monotonic promotion"), "promote must keep a monotonicity step");
+  assert.match(monotonic, /aws s3 cp "s3:\/\/\$\{R2_BUCKET\}\/releases\/\$1" - --endpoint-url "\$R2_ENDPOINT"/);
+  for (const entry of [
+    "read_stable_version install-manifest.json appVersion",
+    "read_stable_version uploader/latest.json version",
+    "read_stable_version latest-v2.json version",
+  ]) {
+    assert.ok(monotonic.includes(entry), `promote must read R2 stable ${entry}`);
+  }
+  assert.match(monotonic, /"\$latest" "\$install_version" "\$uploader_version" "\$runtime_version"/);
+});
+
 test("frozen cs2df checks target the PyInstaller 6 layout", () => {
   const build = readFileSync(join(repoRoot, ".github", "workflows", "_desktop-build.yml"), "utf8");
   for (const frozen of [

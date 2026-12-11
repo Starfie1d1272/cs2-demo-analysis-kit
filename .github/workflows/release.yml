@@ -252,16 +252,28 @@ jobs:
       - name: Verify monotonic promotion
         env:
           GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: |
+          read_stable_version() {
+            aws s3 cp "s3://${R2_BUCKET}/releases/$1" - --endpoint-url "$R2_ENDPOINT" \
+              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[process.argv[1]])))' "$2"
+          }
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-          r2_version="$(curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/latest-v2.json" \
-            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).version)))')"
-          node --input-type=module - "$RELEASE_TAG" "$latest" "$r2_version" <<'NODE'
+          install_version="$(read_stable_version install-manifest.json appVersion)"
+          uploader_version="$(read_stable_version uploader/latest.json version)"
+          runtime_version="$(read_stable_version latest-v2.json version)"
+          node --input-type=module - "$RELEASE_TAG" "$latest" "$install_version" "$uploader_version" "$runtime_version" <<'NODE'
           import { compareSemver } from './scripts/check-desktop-release-ready.mjs';
-          const [tag, latest, r2Version] = process.argv.slice(2);
-          for (const current of [latest, r2Version]) {
+          const [tag, ...currents] = process.argv.slice(2);
+          for (const current of currents) {
             if (compareSemver(tag, current) < 0) {
-              throw new Error(`拒绝降级推广：${tag} 低于当前稳定版 ${current}`);
+              throw new Error(`拒绝降级推广：${tag} 低于当前正式入口 ${current}`);
             }
           }
           NODE
