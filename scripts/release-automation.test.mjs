@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { checkDesktopReleaseReady } from "./check-desktop-release-ready.mjs";
+import { checkDesktopReleaseReady, compareSemver, evaluateAutoReleaseDecision } from "./check-desktop-release-ready.mjs";
 import { CS2DF_EXACT_VERSION, CS2DF_RELEASE_TAG } from "./fetch-cs2df-bin.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,14 +38,64 @@ test("pinned cs2df version is canonical SemVer with a derived release tag", () =
   assert.equal(CS2DF_RELEASE_TAG, `v${CS2DF_EXACT_VERSION}`);
 });
 
+test("compareSemver orders canonical versions and tolerates a v prefix", () => {
+  assert.equal(compareSemver("1.2.3", "1.2.4"), -1);
+  assert.equal(compareSemver("1.3.0", "1.2.9"), 1);
+  assert.equal(compareSemver("2.0.0", "10.0.0"), -1);
+  assert.equal(compareSemver("1.2.3", "1.2.3"), 0);
+  assert.equal(compareSemver("v1.2.3", "1.2.3"), 0);
+  assert.equal(compareSemver("v1.2.4", "v1.2.3"), 1);
+  assert.throws(() => compareSemver("1.2", "1.2.3"), /x\.y\.z/);
+  assert.throws(() => compareSemver("1.2.3-rc.1", "1.2.3"), /x\.y\.z/);
+});
+
+test("auto release decision requires a bumped version before touching tags", () => {
+  const base = { nextVersion: "1.2.3", existingTagSha: "", headSha: "abc" };
+  assert.deepEqual(evaluateAutoReleaseDecision({ ...base, prevVersion: "1.2.3" }), {
+    shouldRelease: false,
+    reason: "version-not-bumped",
+  });
+  assert.deepEqual(evaluateAutoReleaseDecision({ ...base, prevVersion: "1.3.0" }), {
+    shouldRelease: false,
+    reason: "version-not-bumped",
+  });
+  assert.deepEqual(evaluateAutoReleaseDecision({ ...base, prevVersion: "1.2.2" }), {
+    shouldRelease: true,
+    action: "create-tag",
+  });
+  assert.deepEqual(evaluateAutoReleaseDecision({ ...base, prevVersion: "" }), {
+    shouldRelease: true,
+    action: "create-tag",
+  });
+});
+
+test("auto release decision reuses a tag on the same commit and rejects a moved tag", () => {
+  const base = { prevVersion: "1.2.2", nextVersion: "1.2.3" };
+  assert.deepEqual(evaluateAutoReleaseDecision({ ...base, existingTagSha: "abc", headSha: "abc" }), {
+    shouldRelease: true,
+    action: "reuse-tag",
+  });
+  assert.deepEqual(evaluateAutoReleaseDecision({ ...base, existingTagSha: "def", headSha: "abc" }), {
+    shouldRelease: false,
+    error: true,
+    reason: "tag-points-to-different-commit",
+  });
+});
+
 test("renovate custom manager extracts the pinned cs2df version", () => {
   const renovate = JSON.parse(readFileSync(join(repoRoot, "renovate.json"), "utf8"));
-  const manager = renovate.customManagers.find(entry => entry.fileMatch.includes("^scripts/fetch-cs2df-bin\\.mjs$"));
-  assert.ok(manager, "renovate.json must pin scripts/fetch-cs2df-bin.mjs");
+  const manager = renovate.customManagers.find(entry =>
+    entry.managerFilePatterns?.includes("/^scripts\\/fetch-cs2df-bin\\.mjs$/"));
+  assert.ok(manager, "renovate.json must pin scripts/fetch-cs2df-bin.mjs via managerFilePatterns");
+  assert.equal(manager.fileMatch, undefined);
   assert.equal(manager.customType, "regex");
   assert.equal(manager.datasourceTemplate, "github-releases");
   assert.equal(manager.depNameTemplate, "Starfie1d1272/cs2-demo-format");
   assert.equal(manager.extractVersionTemplate, "^v(?<version>.*)$");
+
+  const filePattern = manager.managerFilePatterns[0].replace(/^\/|\/$/g, "");
+  assert.ok(new RegExp(filePattern).test("scripts/fetch-cs2df-bin.mjs"));
+  assert.ok(!new RegExp(filePattern).test("scripts/other.mjs"));
 
   const source = readFileSync(join(repoRoot, "scripts", "fetch-cs2df-bin.mjs"), "utf8");
   for (const pattern of manager.matchStrings) {
@@ -61,6 +111,27 @@ test("renovate custom manager extracts the pinned cs2df version", () => {
   assert.deepEqual(rule.schedule, ["at any time"]);
   assert.equal(rule.minimumReleaseAge, "0 days");
   assert.equal(rule.automerge, false);
+  assert.equal(rule.groupName, "CS2 native parser");
+  assert.equal(rule.groupSlug, "cs2df");
+});
+
+test("stable promotion lock is held only by release.yml and latest is promoted last", () => {
+  const read = rel => readFileSync(join(repoRoot, ".github", "workflows", rel), "utf8");
+  const groupOf = text => text.match(/^\s*group:\s*(\S+)\s*$/m)?.[1];
+  const auto = read("auto-release-desktop.yml");
+  const release = read("release.yml");
+
+  assert.equal(groupOf(auto), "desktop-auto-release-detect");
+  assert.equal(groupOf(release), "desktop-stable-release");
+  assert.notEqual(groupOf(auto), groupOf(release));
+
+  const makeLatest = release.indexOf("make_latest: false");
+  const publishManifests = release.indexOf("publish_manifest dist/latest-v2.json latest-v2.json");
+  const promoteLatest = release.indexOf('gh release edit "$RELEASE_TAG" --latest');
+  assert.ok(makeLatest > -1, "release.yml must not mark the new release latest on creation");
+  assert.ok(publishManifests > makeLatest, "stable manifests are published after the release is created");
+  assert.ok(promoteLatest > publishManifests, "GitHub latest is promoted after stable manifests are published");
+  assert.match(release, /uploader-manifest\.json/);
 });
 
 test("fully synced tree with changelog notes is release ready", t => {

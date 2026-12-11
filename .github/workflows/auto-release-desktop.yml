@@ -1,8 +1,9 @@
 name: Auto release desktop
 
-# 桌面版本 PR 合并到 main 后，若根 package.json 版本对应的 tag 尚不存在，
+# 桌面版本 PR 合并到 main 后，若根 package.json 版本严格递增且对应 tag 指向本提交，
 # 则在精确提交上补 tag 并复用 Release 工作流发版；GITHUB_TOKEN 推送的 tag
 # 不会递归触发 push 事件，因此直接 workflow_call 而非依赖 tag 触发。
+# stable 指针的串行锁由 release.yml 单独持有，这里只串行化 detect 决策。
 
 on:
   push:
@@ -12,7 +13,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: desktop-stable-release
+  group: desktop-auto-release-detect
   cancel-in-progress: false
 
 jobs:
@@ -46,18 +47,31 @@ jobs:
             echo "sha=${TARGET_SHA}"
           } >> "$GITHUB_OUTPUT"
 
-          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
-            echo "Tag ${tag} already exists; skipping desktop release."
+          prev_version=""
+          if prev_json="$(git show HEAD~1:package.json 2>/dev/null)"; then
+            prev_version="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).version ?? ""))' "$prev_json")"
+          fi
+
+          existing_tag_sha="$(git rev-parse -q --verify "refs/tags/${tag}^{commit}" 2>/dev/null || true)"
+          decision="$(node scripts/check-desktop-release-ready.mjs --auto-release-decision \
+            --prev-version "$prev_version" --next-version "$version" \
+            --existing-tag-sha "$existing_tag_sha" --head-sha "$TARGET_SHA")"
+          echo "Auto release decision: ${decision}"
+
+          if [[ "$(jq -r '.shouldRelease' <<<"$decision")" != true ]]; then
+            echo "Skipping desktop release: $(jq -r '.reason' <<<"$decision")"
             echo "should_release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           node scripts/check-desktop-release-ready.mjs --version "${version}"
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$tag" "$TARGET_SHA" -m "DAK Studio ${tag}"
-          git push origin "refs/tags/${tag}"
+          if [[ "$(jq -r '.action' <<<"$decision")" == create-tag ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "$tag" "$TARGET_SHA" -m "DAK Studio ${tag}"
+            git push origin "refs/tags/${tag}"
+          fi
           echo "should_release=true" >> "$GITHUB_OUTPUT"
 
   release:
