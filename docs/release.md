@@ -2,10 +2,10 @@
 
 本仓库有 **两条独立版本流**，不要混用：
 
-| 版本流 | 对象 | 版本来源 | tag 形式 | 发布渠道 |
-|---|---|---|---|---|
-| 桌面应用 | DAK Studio / RivalHub Demo Uploader / cs2dak GUI 壳（根 `package.json`、私有 workspaces、`python/`） | `vX.Y.Z` git tag | `v0.1.0` | GitHub Release（DMG / zip） |
-| npm 包 | `@cs2dak/*` 公共包 | Changesets | `@cs2dak/core@1.0.0` | npm registry |
+| 版本流   | 对象                                                                                                 | 版本来源         | tag 形式             | 发布渠道                    |
+| -------- | ---------------------------------------------------------------------------------------------------- | ---------------- | -------------------- | --------------------------- |
+| 桌面应用 | DAK Studio / RivalHub Demo Uploader / cs2dak GUI 壳（根 `package.json`、私有 workspaces、`python/`） | `vX.Y.Z` git tag | `v0.1.0`             | GitHub Release（DMG / zip） |
+| npm 包   | `@cs2dak/*` 公共包                                                                                   | Changesets       | `@cs2dak/core@1.0.0` | npm registry                |
 
 两条流版本号互不对应是正常的（如桌面 0.1.0 时 npm 包是 1.0.0）。
 `scripts/sync-version.mjs` 只同步桌面流（根 + private apps/packages + python），绝不碰
@@ -49,37 +49,46 @@ Changesets 管理的公共包；Changesets 显式关闭 private package versioni
    grep -q '[^[:space:]]' /tmp/changelog-notes.txt
    ```
 
-4. 同步版本号并提交：
+4. 维护 `CHANGELOG.md` 版本段，同步版本号并提交版本 PR：
 
    ```bash
    node scripts/sync-version.mjs 0.2.0
+   node scripts/check-desktop-release-ready.mjs --version 0.2.0
    git commit -am "chore(release): 0.2.0"
    ```
 
-5. 打 tag 推送，Release CI 自动构建并发布：
+5. 版本 PR 合并到 `main` 后自动发版，无需手动打 tag：
 
-   ```bash
-   git tag v0.2.0
-   git push origin main v0.2.0
-   ```
+   `auto-release-desktop.yml` 读取根 `package.json` 版本并与上一提交对比，版本未递增则直接
+   跳过；递增则校验版本同步与 Changelog，在**精确合并提交**上创建 `vX.Y.Z` annotated tag
+   并触发 `release.yml`。`release.yml` 按 `build` → `release` → `promote` 三段执行：
 
-   `release.yml` 在 macOS / Windows runner 上构建两类桌面产物：
-   DAK Studio 的 `dak-studio-X.Y.Z.dmg`、`DAK-Studio-Setup-X.Y.Z.exe`、
-   `dak-studio-windows-X.Y.Z-full.zip`、`dak-studio-windows-X.Y.Z.zip`，以及
-   RivalHub Demo Uploader 的 `rivalhub-demo-uploader-X.Y.Z.dmg` /
-   `RivalHub-Demo-Uploader-Setup-X.Y.Z.exe` 与 `rivalhub-demo-uploader-windows-X.Y.Z.zip`。纯导出器 cs2dak 不进 Release。
-
-   若已发布 tag 的 Release workflow 因流水线故障失败，先通过普通 PR 修复 workflow，
-   再从 `main` 手动 dispatch **Release** 并输入该既有 `vX.Y.Z` tag 安全重试；工作流会显式
-   用该输入创建/更新对应 GitHub Release。不得移动、删除或重新指向该 tag。
+   - `build`（`Release` 与 `Desktop RC` 共用的 `_desktop-build.yml`，macOS / Windows runner）：
+     构建 DAK Studio 的 `dak-studio-X.Y.Z.dmg`、`DAK-Studio-Setup-X.Y.Z.exe`、
+     `dak-studio-windows-X.Y.Z-full.zip`、`dak-studio-windows-X.Y.Z.zip`，以及
+     RivalHub Demo Uploader 的 `rivalhub-demo-uploader-X.Y.Z.dmg` /
+     `RivalHub-Demo-Uploader-Setup-X.Y.Z.exe` 与 `rivalhub-demo-uploader-windows-X.Y.Z.zip`。
+     纯导出器 cs2dak 不进 Release。
+   - `release`：生成 `latest-v2.json` 与 Uploader 清单，上传版本化 R2 资产并回读校验，
+     创建 GitHub Release（`make_latest: false`，此时不改动 stable 指针）。
+   - `promote`：校验单调性（GitHub `releases/latest` 与 R2 的 `install-manifest.json`、
+     `uploader/latest.json`、`latest-v2.json`），双端公网回读逐字节比对后，依次更新 R2 的
+     `install-manifest.json`、`releases/uploader/latest.json`、`releases/latest-v2.json`，
+     最后把本次 Release 提升为 GitHub `latest`。
 
    `.tri` 碰撞几何由独立资产发布路径维护。桌面版 release 复用已发布 R2 manifest，
    不在每次应用发版时重新生成或上传；客户端按需下载，缺失时按既有能力提示降级。
 
-6. `Release` 与 `Desktop RC` 共用 `_desktop-build.yml` 生成桌面产物和安装清单。正式版生成
-   `latest-v2.json` 与 Uploader 清单，上传版本化 R2 资产和 GitHub Release；校验公开安装器
-   和清单后，依次更新 R2 的 `install-manifest.json`、`releases/uploader/latest.json`，
-   最后更新 `releases/latest-v2.json`。
+6. 失败恢复策略：
+
+   | 场景                                         | 处理方式                                                                                                          |
+   | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+   | `build` 失败                                 | 重试失败作业（Re-run failed jobs）                                                                                |
+   | `release` 在创建正式 Release 前失败          | 可在原 tag、原 SHA 上重试                                                                                         |
+   | `promote` 失败                               | 在 GitHub Actions 点 **Re-run failed jobs**，复用已发布的版本化制品完成推广；不重新构建，也不覆盖历史正式 Release |
+   | 正式 Release 已部分创建且 `release` job 失败 | 人工核对已发布制品后恢复，不覆写同名正式 Release                                                                  |
+   | 已发布软件存在缺陷                           | 发更高 patch 版本修复；不得移动、删除或重新指向已有 tag                                                           |
+   | 全新空环境首次初始化                         | 由维护者人工初始化首个 GitHub Release 与 R2 stable 清单                                                           |
 
    DAK Studio 按 **R2 → GitHub → ghproxy** 顺序检查更新。Windows 应用内更新下载完整
    runtime ZIP 并校验大小和 SHA-256。0.8.5 及更早版本升级时，请关闭 Studio，从正式
@@ -215,7 +224,7 @@ Changesets 自身报失败时仍保留失败结果。已接受上传可能继续
    状态，不能作为 OIDC 健康检查。
 6. 首次 OIDC 发布成功并完成上述核对后，再撤销旧 npm write/release token，并在 npm
    Publishing access 中开启 token restriction（如 `Require two-factor authentication
-   and disallow tokens`）。
+and disallow tokens`）。
 
 详见 npm 的 [Trusted publishing 文档](https://docs.npmjs.com/trusted-publishers/)
 和 [Changesets publish 文档](https://github.com/changesets/changesets/blob/main/docs/command-line-options.md#publish)。
@@ -229,7 +238,6 @@ Changesets 自身报失败时仍保留失败结果。已接受上传可能继续
 历史遗留：`v0.2.0`、`v0.2.1`、`v1.0.0` 是 2026-06 之前废弃的版本流残留，
 应删除（`git push origin :refs/tags/<tag>` + 删除对应 GitHub Release），
 桌面流从 `v0.1.0` 重新起算。
-
 
 Windows Uploader 推荐入口为 `RivalHub-Demo-Uploader-Setup-X.Y.Z.exe`（完整离线应用），
 原完整 ZIP 保留兜底；manifest 的 `assets.windowsInstaller` 是推荐安装器字段，

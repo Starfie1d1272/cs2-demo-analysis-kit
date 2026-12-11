@@ -12,6 +12,10 @@ on:
       build_only:
         type: boolean
         default: false
+      sha:
+        description: '可选：要求 checkout 的 HEAD 精确等于该提交 SHA'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -31,7 +35,7 @@ jobs:
       DESKTOP_TAG: ${{ inputs.tag }}
       PACKAGE_CANDIDATE_TAG: ${{ inputs.candidate && inputs.tag || '' }}
       PACKAGE_RELEASE_TAG: ${{ !inputs.candidate && inputs.tag || '' }}
-      PACKAGE_SKIP_VERSION_SYNC: "1"
+      PACKAGE_SKIP_VERSION_SYNC: '1'
       UV_MANAGED_PYTHON: 'true'
     steps:
       - name: Exclude workspace from Windows Defender
@@ -49,6 +53,7 @@ jobs:
       - name: Validate desktop tag
         env:
           BUILD_ONLY: ${{ inputs.build_only }}
+          EXPECTED_SHA: ${{ inputs.sha }}
         run: |
           if [[ -n "$PACKAGE_CANDIDATE_TAG" ]]; then
             [[ "$DESKTOP_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-rc\.[1-9][0-9]*$ ]]
@@ -59,6 +64,10 @@ jobs:
             git tag "$DESKTOP_TAG" HEAD
           fi
           [[ "$(git rev-parse HEAD)" == "$(git rev-parse "refs/tags/$DESKTOP_TAG^{commit}")" ]]
+          if [[ -n "$EXPECTED_SHA" && "$(git rev-parse HEAD)" != "$EXPECTED_SHA" ]]; then
+            echo "::error::Checked out $(git rev-parse HEAD), expected ${EXPECTED_SHA}"
+            exit 1
+          fi
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -100,6 +109,29 @@ jobs:
 
       - name: Build Studio
         run: bash scripts/package.sh
+
+      - name: Verify frozen Studio cs2df
+        run: |
+          id="${DESKTOP_TAG#v}"
+          root=python/dist
+          if [[ -n "$PACKAGE_CANDIDATE_TAG" ]]; then
+            root="python/dist/dak-studio-$id"
+          fi
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            frozen="$root/DAK Studio.app/Contents/Frameworks/bin/cs2df"
+          else
+            frozen="$root/dak-studio/_internal/bin/cs2df.exe"
+          fi
+          node --input-type=module - "$frozen" <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { CS2DF_EXACT_VERSION } from './scripts/fetch-cs2df-bin.mjs';
+          const frozen = process.argv[2];
+          const out = execFileSync(frozen, ['--version'], { encoding: 'utf8' }).trim();
+          if (out !== `cs2df ${CS2DF_EXACT_VERSION}`) {
+            throw new Error(`Frozen cs2df mismatch at ${frozen}: expected cs2df ${CS2DF_EXACT_VERSION}, got: ${out}`);
+          }
+          console.log(`Verified frozen cs2df ${CS2DF_EXACT_VERSION}: ${frozen}`);
+          NODE
 
       - name: Collect Studio DMG
         if: runner.os == 'macOS'
@@ -217,6 +249,25 @@ jobs:
           else
             mv "python/dist/rivalhub-demo-uploader-windows-$id.zip" "python/dist/RivalHub-Demo-Uploader-Setup-$id.exe" dist/
           fi
+
+      - name: Verify frozen Uploader cs2df
+        if: ${{ !inputs.candidate }}
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            frozen="python/dist/RivalHub Demo Uploader.app/Contents/Frameworks/bin/cs2df"
+          else
+            frozen="python/dist/rivalhub-demo-uploader/_internal/bin/cs2df.exe"
+          fi
+          node --input-type=module - "$frozen" <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { CS2DF_EXACT_VERSION } from './scripts/fetch-cs2df-bin.mjs';
+          const frozen = process.argv[2];
+          const out = execFileSync(frozen, ['--version'], { encoding: 'utf8' }).trim();
+          if (out !== `cs2df ${CS2DF_EXACT_VERSION}`) {
+            throw new Error(`Frozen cs2df mismatch at ${frozen}: expected cs2df ${CS2DF_EXACT_VERSION}, got: ${out}`);
+          }
+          console.log(`Verified frozen cs2df ${CS2DF_EXACT_VERSION}: ${frozen}`);
+          NODE
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
