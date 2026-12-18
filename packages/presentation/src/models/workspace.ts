@@ -321,6 +321,8 @@ export const workspaceReplayRoundSchema = z.object({
   groundDefusers: z.array(workspaceReplayGroundDefuserSchema).default([]),
   /** 回合官方结束 tick（rounds.json endTick）。旧缓存缺省。 */
   officialEndTick: z.number().int().positive().optional(),
+  /** 回合结束原因（如 time_ran_out / ct_win / t_win / bomb_defused / target_bombed）。旧缓存缺省。 */
+  endReason: z.string().optional(),
   /** 回放目标结束 tick：优先使用下一回合 startTick，保留回合结束余韵但不拉到过长窗口。 */
   targetEndTick: z.number().int().positive().optional(),
 });

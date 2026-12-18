@@ -16,7 +16,16 @@ export function RoundTimeline({ events, initialLimit = 120 }: RoundTimelineProps
       {visibleEvents.map((event) => (
         <div className="dak-timeline-row" key={event.id}>
           <span className="dak-badge">R{event.roundNumber}</span>
-          <span className="dak-mono dak-muted">{event.clockLabel}</span>
+          <span
+            className="dak-mono dak-muted"
+            title={
+              event.clockDurationSource === 'standard'
+                ? '按标准时长估算（非观测倒计时）'
+                : undefined
+            }
+          >
+            {event.clockLabel}
+          </span>
           <span>{event.label}</span>
         </div>
       ))}

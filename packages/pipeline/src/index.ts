@@ -1,5 +1,10 @@
 import type { DemoPackage } from '@cs2dak/contract';
-import type { DemoViewOptions, MatchWorkspaceModel } from '@cs2dak/presentation';
+import {
+  projectTimelineEvents,
+  type DemoViewOptions,
+  type MatchWorkspaceModel,
+  type ReplayClockRound,
+} from '@cs2dak/presentation';
 import {
   buildPlayerRoundPerformanceFacts,
   assertPlayerRoundPerformanceFacts,
@@ -53,7 +58,11 @@ export function analyzeDemoPackage(
   const accountRatings = computeAccountRatings(signals);
   const scoreboard = buildScoreboard(pkg, playerIndicators, accountRatings, performanceFacts);
   const playerWeaponHighlights = buildPlayerWeaponHighlights(pkg, performanceFacts);
-  const timeline = buildTimeline(pkg);
+  const timeline = projectTimelineEvents(
+    buildTimeline(pkg),
+    buildRoundClocks(pkg),
+    pkg.match.tickrate,
+  );
   const economy = buildEconomy(pkg);
   const heatmap = buildHeatmap(pkg);
 
@@ -137,4 +146,37 @@ export function buildSeasonCohort(
     ...opts,
     matchCount: demos.length,
   });
+}
+
+function buildRoundClocks(pkg: DemoPackage): Map<number, Omit<ReplayClockRound, 'targetEndTick'>> {
+  const bombsByRound = new Map<number, DemoPackage['bombs']>();
+  for (const bomb of pkg.bombs) {
+    const bucket = bombsByRound.get(bomb.roundNumber) ?? [];
+    bucket.push(bomb);
+    bombsByRound.set(bomb.roundNumber, bucket);
+  }
+  const clocks = new Map<number, Omit<ReplayClockRound, 'targetEndTick'>>();
+  for (const roundRow of pkg.rounds) {
+    const sorted = [...(bombsByRound.get(roundRow.roundNumber) ?? [])].sort(
+      (a, b) => a.tick - b.tick,
+    );
+    const plant = sorted.find((event) => event.type === 'planted');
+    clocks.set(roundRow.roundNumber, {
+      freezeEndTick: roundRow.freezeEndTick,
+      officialEndTick: roundRow.endTick,
+      endReason: roundRow.endReason,
+      bomb: plant
+        ? {
+            plantTick: plant.tick,
+            defuseTick:
+              sorted.find((event) => event.type === 'defused' && event.tick >= plant.tick)?.tick ??
+              null,
+            explodeTick:
+              sorted.find((event) => event.type === 'exploded' && event.tick >= plant.tick)?.tick ??
+              null,
+          }
+        : null,
+    });
+  }
+  return clocks;
 }

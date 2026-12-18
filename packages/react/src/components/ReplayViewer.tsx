@@ -441,7 +441,14 @@ export function ReplayViewer({
           </button>
         </div>
         <div className="dak-replay-statusline" aria-label="当前回放状态">
-          <div className={`dak-replay-clock dak-replay-clock-${replayClock.phase}`}>
+          <div
+            className={`dak-replay-clock dak-replay-clock-${replayClock.phase}`}
+            title={
+              replayClock.durationSource === 'standard'
+                ? '按标准时长估算（非观测倒计时）'
+                : undefined
+            }
+          >
             <span>{replayClock.label === '回合' ? '回合时间' : replayClock.label}</span>
             <strong>{replayClock.display}</strong>
           </div>

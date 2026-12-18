@@ -51,13 +51,50 @@ export const playerWeaponHighlightFactsSchema = z.object({
   }),
 });
 
+export const replayClockDurationSourceSchema = z.enum(['observed', 'standard']);
+
+export const timelineFactDetailSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('kill'),
+    killerName: z.string().nullable(),
+    victimName: z.string(),
+  }),
+  z.object({
+    kind: z.literal('bomb'),
+    action: z.string(),
+    actorName: z.string().nullable(),
+    site: z.enum(['a', 'b']).nullable(),
+  }),
+  z.object({
+    kind: z.literal('grenade'),
+    grenadeType: z.string(),
+    throwerName: z.string(),
+  }),
+  z.object({
+    kind: z.literal('round-end'),
+    winnerSide: sideSchema,
+    endReason: z.string(),
+  }),
+]);
+
+export const timelineFactSchema = z.object({
+  id: z.string(),
+  roundNumber: z.number().int().positive(),
+  tick: z.number().int().positive(),
+  timeSeconds: z.number().nonnegative(),
+  type: z.enum(['kill', 'bomb', 'grenade', 'round-end']),
+  teamKey: teamKeySchema.nullable(),
+  detail: timelineFactDetailSchema,
+});
+
 export const timelineEventSchema = z.object({
   id: z.string(),
   roundNumber: z.number().int().positive(),
   tick: z.number().int().positive(),
   timeSeconds: z.number().nonnegative(),
   clockPhase: z.enum(['freeze', 'round', 'bomb', 'round-end']),
-  clockSeconds: z.number().nonnegative(),
+  clockSeconds: z.number().nonnegative().nullable(),
+  clockDurationSource: replayClockDurationSourceSchema.nullable().optional(),
   clockLabel: z.string(),
   type: z.enum(['kill', 'bomb', 'grenade', 'round-end']),
   label: z.string(),
@@ -89,6 +126,9 @@ export const heatmapPointSchema = z.object({
 export type PlayerRoundFact = z.infer<typeof playerRoundFactSchema>;
 export type WeaponKillRow = z.infer<typeof weaponKillRowSchema>;
 export type PlayerWeaponHighlightFacts = z.infer<typeof playerWeaponHighlightFactsSchema>;
+export type ReplayClockDurationSource = z.infer<typeof replayClockDurationSourceSchema>;
+export type TimelineFactDetail = z.infer<typeof timelineFactDetailSchema>;
+export type TimelineFact = z.infer<typeof timelineFactSchema>;
 export type TimelineEvent = z.infer<typeof timelineEventSchema>;
 export type EconomyPoint = z.infer<typeof economyPointSchema>;
 export type GrenadeType = z.infer<typeof grenadeTypeSchema>;

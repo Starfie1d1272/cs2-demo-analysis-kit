@@ -9,13 +9,6 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-export function formatClock(seconds: number): string {
-  const clamped = Math.max(0, Math.ceil(seconds));
-  const minutes = Math.floor(clamped / 60);
-  const remainder = clamped % 60;
-  return `${minutes}:${remainder.toString().padStart(2, '0')}`;
-}
-
 export function getOrInit<K, V>(map: Map<K, V>, key: K, create: () => V): V {
   const existing = map.get(key);
   if (existing) return existing;
