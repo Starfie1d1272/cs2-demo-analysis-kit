@@ -1,4 +1,5 @@
 import {
+  deriveReplayClock,
   duelClassificationLabel,
   mechanicsMetricsForWeapon,
   type MechanicsMetricKey,
@@ -46,10 +47,7 @@ function nameFor(pkg: DemoPackage, steamId64: string): string {
   return pkg.players.find((player) => player.steamId64 === steamId64)?.name ?? steamId64;
 }
 
-/** CS2 标准回合时长（秒，freeze 结束后），用于回合剩余时间倒计时显示。 */
-const ROUND_DURATION = 115;
-
-/** 对枪发生时的回合剩余时间标签（"1:23"），无 freezeEnd 时为 null。 */
+/** 对枪发生时的回合剩余时间标签（复用 deriveReplayClock），无 freezeEnd 时为 null。 */
 function roundTimeLabelFor(
   input: DuelInsightsInput,
   fact: ReturnType<typeof deriveDuels>[number],
@@ -57,11 +55,31 @@ function roundTimeLabelFor(
   const tickrate = input.pkg.match.tickrate || input.pkg.manifest.tickrate || 64;
   const roundRow = input.pkg.rounds.find((r) => r.roundNumber === fact.roundNumber);
   if (!roundRow || roundRow.freezeEndTick == null || tickrate <= 0) return null;
-  const elapsed = (fact.tick - roundRow.freezeEndTick) / tickrate;
-  const remaining = Math.max(0, ROUND_DURATION - elapsed);
-  const min = Math.floor(remaining / 60);
-  const sec = Math.round(remaining % 60);
-  return `${min}:${String(sec).padStart(2, '0')}`;
+  const sortedBombs = input.pkg.bombs
+    .filter((event) => event.roundNumber === fact.roundNumber)
+    .sort((a, b) => a.tick - b.tick);
+  const plant = sortedBombs.find((event) => event.type === 'planted');
+  const state = deriveReplayClock(
+    {
+      freezeEndTick: roundRow.freezeEndTick,
+      officialEndTick: roundRow.endTick,
+      endReason: roundRow.endReason,
+      bomb: plant
+        ? {
+            plantTick: plant.tick,
+            defuseTick:
+              sortedBombs.find((event) => event.type === 'defused' && event.tick >= plant.tick)
+                ?.tick ?? null,
+            explodeTick:
+              sortedBombs.find((event) => event.type === 'exploded' && event.tick >= plant.tick)
+                ?.tick ?? null,
+          }
+        : null,
+    },
+    fact.tick,
+    tickrate,
+  );
+  return state.phase === 'round-end' ? '结束' : state.display;
 }
 
 function duelRow(

@@ -1,6 +1,14 @@
+import {
+  STANDARD_BOMB_SECONDS,
+  STANDARD_ROUND_SECONDS,
+  formatClockSeconds,
+  remainingRoundSeconds,
+} from '@cs2dak/maps';
 import type { Side, TeamKey } from './models/primitives.js';
 import type { ReplayClockDurationSource, TimelineEvent } from './models/summary.js';
 import type { WorkspaceReplayRound } from './models/workspace.js';
+
+export { STANDARD_BOMB_SECONDS, STANDARD_ROUND_SECONDS, formatClockSeconds };
 
 export type ReplayClockPhase = 'freeze' | 'round' | 'bomb' | 'round-end';
 export type { ReplayClockDurationSource };
@@ -58,20 +66,12 @@ export interface TimelineFactInput {
   detail: TimelineFactDetailInput;
 }
 
-export const STANDARD_ROUND_SECONDS = 115;
-export const STANDARD_BOMB_SECONDS = 40;
-
 function safeClockTickrate(tickrate: number): number {
   return Number.isFinite(tickrate) && tickrate > 0 ? tickrate : 64;
 }
 
 function roundClockSeconds(seconds: number): number {
   return Math.round(seconds * 100) / 100;
-}
-
-export function formatClockSeconds(seconds: number): string {
-  const safe = Math.max(0, Math.ceil(seconds));
-  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 }
 
 /**
@@ -149,9 +149,11 @@ export function deriveReplayClock(
   const roundDuration = hasObservedRoundTimeout
     ? (round.officialEndTick! - round.freezeEndTick) / safeTickrate
     : STANDARD_ROUND_SECONDS;
-  const secondsRemaining = Math.max(
-    0,
-    roundDuration - (currentTick - round.freezeEndTick) / safeTickrate,
+  const secondsRemaining = remainingRoundSeconds(
+    currentTick,
+    round.freezeEndTick,
+    safeTickrate,
+    roundDuration,
   );
   return {
     phase: 'round',

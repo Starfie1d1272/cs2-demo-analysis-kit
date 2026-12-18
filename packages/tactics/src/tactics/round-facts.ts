@@ -7,9 +7,11 @@ import {
   type TeamKey,
 } from '@cs2dak/contract';
 import {
+  STANDARD_ROUND_SECONDS,
   calloutNear,
   getCalloutTendencies,
   getPrimaryCalloutRegion,
+  remainingRoundSeconds,
   resolveSiteEntry,
   type CalloutGrid,
   type TacticalRegion,
@@ -117,10 +119,26 @@ function locateGrid(grid: CalloutGrid | null, point: Vec3) {
   return calloutNear(grid, point, { horizontalRadius: 20, verticalRadius: 40 });
 }
 
-const ROUND_SECONDS = 115;
+function roundDurationSecondsFor(round: DemoPackage['rounds'][number], tickrate: number): number {
+  if (
+    round.endReason === 'time_ran_out' &&
+    Number.isFinite(round.endTick) &&
+    round.endTick >= round.freezeEndTick
+  ) {
+    return (round.endTick - round.freezeEndTick) / tickrate;
+  }
+  return STANDARD_ROUND_SECONDS;
+}
 
-function remainSecAt(tick: number, freezeEndTick: number, tickrate: number): number {
-  return Math.max(0, Math.round(ROUND_SECONDS - (tick - freezeEndTick) / tickrate));
+function remainSecAt(tick: number, round: DemoPackage['rounds'][number], tickrate: number): number {
+  return Math.round(
+    remainingRoundSeconds(
+      tick,
+      round.freezeEndTick,
+      tickrate,
+      roundDurationSecondsFor(round, tickrate),
+    ),
+  );
 }
 
 function bucketOf(remainSec: number | null): ExecuteBucket | null {
@@ -225,7 +243,7 @@ function siteEntriesFor(
       bySite[site].set(track.playerIndex, {
         playerIndex: track.playerIndex,
         tick,
-        remainSec: remainSecAt(tick, round.freezeEndTick, tickrate),
+        remainSec: remainSecAt(tick, round, tickrate),
         callout,
         entryCallout: trajectory.at(-2) ?? null,
         entryChokeId: resolved.entryChokeId,
@@ -281,7 +299,7 @@ function plantFor(
   return {
     site: plant.site,
     tick: plant.tick,
-    remainSec: remainSecAt(plant.tick, round.freezeEndTick, tickrate),
+    remainSec: remainSecAt(plant.tick, round, tickrate),
   };
 }
 
