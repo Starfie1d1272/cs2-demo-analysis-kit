@@ -68,10 +68,8 @@ jobs:
           $outFile = Join-Path $env:RUNNER_TEMP 'uploader-crypto-selftest.json'
           $errFile = Join-Path $env:RUNNER_TEMP 'uploader-crypto-selftest.err'
           $proc = Start-Process -FilePath $exe -ArgumentList '--self-check-crypto' -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
-          $out = if (Test-Path $outFile) { [string](Get-Content $outFile -Raw) } else { '' }
-          $err = if (Test-Path $errFile) { [string](Get-Content $errFile -Raw) } else { '' }
-          $out = $out.Trim()
-          $err = $err.Trim()
+          $out = if ((Test-Path $outFile) -and (Get-Item $outFile).Length -gt 0) { (Get-Content $outFile -Raw).Trim() } else { '' }
+          $err = if ((Test-Path $errFile) -and (Get-Item $errFile).Length -gt 0) { (Get-Content $errFile -Raw).Trim() } else { '' }
           if ($proc.ExitCode -ne 0) { throw "Frozen cryptography Ed25519 self-test failed ($($proc.ExitCode)): $err $out" }
           if (-not $out) { throw "Frozen cryptography Ed25519 self-test produced no output" }
           $result = $out | ConvertFrom-Json
