@@ -316,9 +316,16 @@ export default function App() {
   };
   const showUpdateBanner =
     updateStatus !== null &&
-    ['available', 'downloading', 'verifying', 'ready', 'draining', 'installing', 'failed', 'unmanaged'].includes(
-      updateStatus.status,
-    );
+    [
+      'available',
+      'downloading',
+      'verifying',
+      'ready',
+      'draining',
+      'installing',
+      'failed',
+      'unmanaged',
+    ].includes(updateStatus.status);
   const updatePercent =
     updateStatus && updateStatus.totalBytes > 0
       ? Math.min(100, Math.round((updateStatus.downloadedBytes / updateStatus.totalBytes) * 100))
@@ -380,9 +387,7 @@ export default function App() {
             className={updateStatus.status === 'failed' ? 'error' : 'preview'}
           >
             <div>
-              <strong>
-                {updateStatus.message || `发现新版本 ${updateStatus.targetVersion}`}
-              </strong>
+              <strong>{updateStatus.message || `发现新版本 ${updateStatus.targetVersion}`}</strong>
               {updateStatus.status === 'downloading' && updatePercent !== null && (
                 <p>下载进度：{updatePercent}%</p>
               )}
