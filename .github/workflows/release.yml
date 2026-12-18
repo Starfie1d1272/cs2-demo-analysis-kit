@@ -28,6 +28,8 @@ on:
         required: true
       R2_BUCKET:
         required: true
+      UPLOADER_UPDATE_SIGNING_KEY:
+        required: true
 
 permissions:
   contents: read
@@ -154,6 +156,18 @@ jobs:
           fs.writeFileSync('dist/uploader-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
           NODE
 
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.15.2'
+          enable-cache: true
+
+      - name: Sign Uploader manifest (Ed25519)
+        env:
+          UPLOADER_UPDATE_SIGNING_KEY: ${{ secrets.UPLOADER_UPDATE_SIGNING_KEY }}
+        run: |
+          uv run --project python --frozen python scripts/sign-update-manifest.py \
+            dist/uploader-manifest.json dist/uploader-manifest.json.sig
+
       - name: Upload and verify versioned R2 assets
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -172,7 +186,7 @@ jobs:
           uploader_setup="RivalHub-Demo-Uploader-Setup-${version}.exe"
 
           for name in "$runtime" "dak-studio-windows-${version}-full.zip" "DAK-Studio-Setup-${version}.exe" \
-            "$uploader_zip" "$uploader_dmg" "$uploader_setup" install-manifest.json uploader-manifest.json latest-v2.json; do
+            "$uploader_zip" "$uploader_dmg" "$uploader_setup" install-manifest.json uploader-manifest.json uploader-manifest.json.sig latest-v2.json; do
             cache="public, max-age=31536000, immutable"
             disposition=()
             case "$name" in
@@ -180,6 +194,7 @@ jobs:
               *.dmg) type=application/x-apple-diskimage ;;
               *.exe) type=application/vnd.microsoft.portable-executable ;;
               *.json) type=application/json ;;
+              *.sig) type="text/plain; charset=utf-8" ;;
             esac
             case "$name" in
               "$uploader_zip"|"$uploader_dmg") disposition=(--content-disposition "attachment; filename=$name") ;;
@@ -190,7 +205,7 @@ jobs:
           done
 
           for name in "$runtime" "$uploader_zip" "$uploader_dmg" "$uploader_setup" \
-            install-manifest.json uploader-manifest.json latest-v2.json; do
+            install-manifest.json uploader-manifest.json uploader-manifest.json.sig latest-v2.json; do
             aws s3 cp "$prefix/$name" "$RUNNER_TEMP/r2-asset" --endpoint-url "$R2_ENDPOINT"
             cmp "dist/$name" "$RUNNER_TEMP/r2-asset"
           done
@@ -232,6 +247,7 @@ jobs:
             dist/*.exe
             dist/install-manifest.json
             dist/uploader-manifest.json
+            dist/uploader-manifest.json.sig
             dist/latest-v2.json
           body_path: ${{ runner.temp }}/release-notes.md
 
@@ -282,7 +298,7 @@ jobs:
         run: |
           version="${RELEASE_TAG#v}"
           mkdir -p "$RUNNER_TEMP/r2" "$RUNNER_TEMP/gh"
-          for name in "DAK-Studio-Setup-${version}.exe" install-manifest.json uploader-manifest.json latest-v2.json; do
+          for name in "DAK-Studio-Setup-${version}.exe" install-manifest.json uploader-manifest.json uploader-manifest.json.sig latest-v2.json; do
             curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/$RELEASE_TAG/$name" -o "$RUNNER_TEMP/r2/$name"
             curl -fsSL --retry 5 --retry-all-errors \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$name" -o "$RUNNER_TEMP/gh/$name"
@@ -313,15 +329,16 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: |
           publish_manifest() {
-            local source="$1" destination="s3://${R2_BUCKET}/releases/$2"
+            local source="$1" destination="s3://${R2_BUCKET}/releases/$2" content_type="${3:-application/json}"
             aws s3 cp "$source" "$destination" --endpoint-url "$R2_ENDPOINT" \
-              --content-type application/json --cache-control "public, max-age=300"
+              --content-type "$content_type" --cache-control "public, max-age=300"
             aws s3 cp "$destination" "$RUNNER_TEMP/published-manifest" --endpoint-url "$R2_ENDPOINT"
             cmp "$source" "$RUNNER_TEMP/published-manifest"
           }
 
           publish_manifest "$RUNNER_TEMP/r2/install-manifest.json" install-manifest.json
           publish_manifest "$RUNNER_TEMP/r2/uploader-manifest.json" uploader/latest.json
+          publish_manifest "$RUNNER_TEMP/r2/uploader-manifest.json.sig" uploader/latest.json.sig "text/plain; charset=utf-8"
           publish_manifest "$RUNNER_TEMP/r2/latest-v2.json" latest-v2.json
 
       - name: Promote release to GitHub latest

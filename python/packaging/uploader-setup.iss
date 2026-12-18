@@ -58,10 +58,39 @@ Name: "{userdesktop}\RivalHub Demo Uploader"; Filename: "{app}\rivalhub-demo-upl
 
 [Run]
 Filename: "{app}\rivalhub-demo-uploader.exe"; Description: "启动 RivalHub Demo Uploader"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\rivalhub-demo-uploader.exe"; WorkingDir: "{app}"; Flags: nowait; Check: ShouldRelaunchAfterUpdate
 
 [Code]
 var
   InstallStage: String;
+  UpdateMode: Boolean;
+  UpdateId: String;
+
+function IsUpdateMode(): Boolean;
+begin
+  Result := UpdateMode;
+end;
+
+function ShouldRelaunchAfterUpdate(): Boolean;
+begin
+  Result := UpdateMode and WizardSilent();
+end;
+
+procedure ReadUpdateParams();
+var
+  I: Integer;
+  Param: String;
+begin
+  UpdateMode := False;
+  UpdateId := '';
+  for I := 1 to ParamCount do begin
+    Param := ParamStr(I);
+    if CompareText(Param, '/DAK_UPDATE_RELAUNCH=1') = 0 then
+      UpdateMode := True
+    else if CompareText(Copy(Param, 1, 15), '/DAK_UPDATE_ID=') = 0 then
+      UpdateId := Copy(Param, 16, Length(Param));
+  end;
+end;
 
 procedure LogInstallStage(const Stage: String);
 begin
@@ -90,7 +119,10 @@ end;
 
 function InitializeSetup(): Boolean;
 begin
+  ReadUpdateParams();
   LogInstallStage('initialize');
+  if UpdateMode then
+    Log('DAK installer updateMode=1 updateId=' + UpdateId);
   Result := True;
 end;
 

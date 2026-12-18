@@ -23,6 +23,33 @@ export interface Connection {
   connected: boolean;
   pairingId?: string;
 }
+export interface UpdateStatus {
+  status:
+    | 'idle'
+    | 'checking'
+    | 'up_to_date'
+    | 'available'
+    | 'downloading'
+    | 'verifying'
+    | 'ready'
+    | 'draining'
+    | 'installing'
+    | 'cancelled'
+    | 'failed'
+    | 'unmanaged'
+    | 'unconfigured';
+  product: string;
+  currentVersion: string;
+  targetVersion: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  errorCode: string;
+  message: string;
+  managed: boolean;
+  canRetry: boolean;
+  canCancel: boolean;
+  installUrl: string;
+}
 export interface NativeApi {
   connection(): Promise<Connection>;
   configure(baseUrl: string, cancelPairingId?: string): Promise<boolean>;
@@ -52,6 +79,10 @@ export interface NativeApi {
   record(id: string, phase: string, code?: string, diagnostic?: SafeDiagnostic): Promise<boolean>;
   export_logs(): Promise<boolean>;
   report_ui_error(message: string, stack?: string, diagnostic?: SafeDiagnostic): Promise<boolean>;
+  update_status(): Promise<UpdateStatus>;
+  check_update(): Promise<UpdateStatus>;
+  cancel_update(): Promise<UpdateStatus>;
+  retry_update(): Promise<UpdateStatus>;
 }
 declare global {
   interface Window {
@@ -74,6 +105,10 @@ const nativeMethods: (keyof NativeApi)[] = [
   'record',
   'export_logs',
   'report_ui_error',
+  'update_status',
+  'check_update',
+  'cancel_update',
+  'retry_update',
 ];
 export function nativeApiReady(api: Partial<NativeApi> | undefined): api is NativeApi {
   return nativeMethods.every((method) => typeof api?.[method] === 'function');

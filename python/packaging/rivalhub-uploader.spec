@@ -1,4 +1,4 @@
-# Standalone RivalHub Demo Uploader; no Studio assets or updater.
+# Standalone RivalHub Demo Uploader (with signed Windows Inno Setup auto-update).
 import sys
 from pathlib import Path
 
@@ -45,7 +45,10 @@ binaries = [(str(cs2df_bin), "bin")]
 hiddenimports = []
 
 # Runtime version for diagnostic logs.
-for package in ("cs2dak", "pywebview") + (("pythonnet", "clr-loader") if IS_WIN else ()):
+for package in (
+    ("cs2dak", "pywebview", "cryptography")
+    + (("pythonnet", "clr-loader") if IS_WIN else ())
+):
     datas += copy_metadata(package)
 
 a = Analysis(

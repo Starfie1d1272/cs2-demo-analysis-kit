@@ -23,6 +23,7 @@ from pathlib import Path
 
 import urllib3
 
+from cs2dak import __version__
 from cs2dak.credentials import (
     _macos_credential_delete,
     _macos_credential_get,
@@ -41,6 +42,7 @@ from cs2dak.diagnostics import (
     sanitize_text,
 )
 from cs2dak.uploader_transport import UploaderTransport
+from cs2dak.uploader_update import UploaderUpdateCoordinator
 
 SERVICE = "com.starfie1d.rivalhub-demo-uploader"
 PREFIX = "/api/integrations/dak"
@@ -99,8 +101,58 @@ class UploaderApi:
         self._closed = False
         self._cancel_event = threading.Event()
         self._export_threads: set[threading.Thread] = set()
+        self._active_requests = 0
+        self._draining = False
         self._origin = ""
         self._connection_rollback = None
+        self._updater = UploaderUpdateCoordinator(
+            userdata,
+            current_version=__version__,
+            is_idle=self._is_idle,
+            begin_drain=self._begin_drain,
+            cancel_drain=self._cancel_drain,
+            request_exit=self._request_exit,
+        )
+
+    def _is_idle(self) -> bool:
+        with self._lock:
+            return (
+                self._active_requests == 0
+                and not self._export_threads
+                and not any(job["state"] == "running" for job in self._jobs.values())
+            )
+
+    def _begin_drain(self) -> None:
+        with self._lock:
+            self._draining = True
+
+    def _cancel_drain(self) -> None:
+        with self._lock:
+            self._draining = False
+
+    def _request_exit(self) -> None:
+        window = self._window
+        if window is not None:
+            threading.Timer(0.25, window.destroy).start()
+
+    def _maybe_apply_update(self) -> None:
+        if self._updater.snapshot().get("status") == "ready" and self._is_idle():
+            self._updater.try_apply_if_idle()
+
+    def update_status(self) -> dict:
+        return self._updater.snapshot()
+
+    def check_update(self) -> dict:
+        result = self._updater.check()
+        if result.get("status") in {"available", "ready"}:
+            self._updater.start_background_flow()
+        return result
+
+    def cancel_update(self) -> dict:
+        return self._updater.cancel()
+
+    def retry_update(self) -> dict:
+        return self._updater.retry()
 
     def connection(self) -> dict:
         if not self._metadata.exists():
@@ -221,9 +273,24 @@ class UploaderApi:
         }
         if (path, method) not in allowed:
             raise ValueError("不支持的请求")
-        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "X-Uploader-Version": __version__,
+        }
         if key:
             headers["Idempotency-Key"] = key
+        with self._lock:
+            if self._draining and (path, method) == ("/evidence", "POST"):
+                return {
+                    "status": 409,
+                    "body": {
+                        "error": {
+                            "code": "UPDATE_IN_PROGRESS",
+                            "message": "程序正在准备安装更新，请等待重启完成后再提交。",
+                        }
+                    },
+                }
         return self._request(
             path,
             method,
@@ -263,6 +330,7 @@ class UploaderApi:
             "X-Archive-Sha256": hashlib.sha256(body).hexdigest(),
             "X-Schema-Version": schema_version,
             "X-Exporter-Version": exporter_version,
+            "X-Uploader-Version": __version__,
         }
         return self._request(f"/imports/{archive_import_id}/archive", "PUT", headers, body)
 
@@ -320,10 +388,17 @@ class UploaderApi:
             return result
 
         try:
-            if body is not None and headers["Content-Type"] == "application/json":
-                body = json.dumps(body).encode()
-            response = self._transport.request(origin, path, method, headers, body)
-            return response_data(response, response.status)
+            with self._lock:
+                self._active_requests += 1
+            try:
+                if body is not None and headers["Content-Type"] == "application/json":
+                    body = json.dumps(body).encode()
+                response = self._transport.request(origin, path, method, headers, body)
+                return response_data(response, response.status)
+            finally:
+                with self._lock:
+                    self._active_requests -= 1
+                self._maybe_apply_update()
         except (
             OSError,
             ValueError,
@@ -430,6 +505,8 @@ class UploaderApi:
         with self._lock:
             if self._closed:
                 raise RuntimeError("上传器正在关闭")
+            if self._draining:
+                raise RuntimeError("程序正在准备安装更新，请等待重启完成后再试")
             if key not in self._files:
                 raise ValueError("未知 Demo")
             if any(job["state"] == "running" for job in self._jobs.values()):
@@ -484,6 +561,7 @@ class UploaderApi:
             current = threading.current_thread()
             with self._lock:
                 self._export_threads.discard(current)
+            self._maybe_apply_update()
 
     def export_status(self, key: str) -> dict:
         return dict(self._jobs[key])
@@ -553,6 +631,14 @@ class UploaderApi:
 
 
 def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-check-crypto":
+        from cs2dak.update_verify import crypto_self_test
+
+        result = crypto_self_test()
+        if sys.stdout is not None:
+            print(json.dumps(result), flush=True)
+        return
+
     from cs2dak.uploader_startup import (
         load_windows_runtime,
         log_environment,
@@ -591,6 +677,9 @@ def main():
 
         stage = "startup.frontend"
         api = UploaderApi(userdata)
+        update_state = api._updater.check()
+        if update_state.get("status") in {"available", "ready"}:
+            api._updater.start_background_flow()
         web = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).parent
         page = web / "rivalhub_uploader_web" / "index.html"
         if not page.is_file():

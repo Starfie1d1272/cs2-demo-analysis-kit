@@ -29,6 +29,7 @@ import {
   native,
   type Connection,
   type DemoFile,
+  type UpdateStatus,
 } from './native';
 import { explainError } from './errors';
 import { completePairing } from './pairing';
@@ -65,6 +66,7 @@ export default function App() {
     exportPolling.snapshots(),
   );
   const [busy, setBusy] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [choice, setChoice] = useState<{
     file: string;
     candidates: RivalHubMatchCandidate[];
@@ -91,6 +93,12 @@ export default function App() {
             setAddress(value.baseUrl || official);
           })
           .catch(report);
+        void api
+          .update_status()
+          .then(setUpdateStatus)
+          .catch(() => {
+            /* Update status is optional diagnostics; never block normal startup. */
+          });
       });
     };
     window.addEventListener('pywebviewready', init);
@@ -100,6 +108,25 @@ export default function App() {
       pairingGeneration.current++;
     };
   }, []);
+  useEffect(() => {
+    if (
+      !ready ||
+      !updateStatus ||
+      !['checking', 'available', 'downloading', 'verifying', 'draining', 'installing'].includes(
+        updateStatus.status,
+      )
+    )
+      return;
+    const timer = window.setInterval(() => {
+      void native()
+        .update_status()
+        .then(setUpdateStatus)
+        .catch(() => {
+          /* Keep previous visible state on transient bridge errors. */
+        });
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [ready, updateStatus]);
   useEffect(() => {
     const reported = new Map<string, string>();
     return exportPolling.subscribe(() => {
@@ -287,6 +314,15 @@ export default function App() {
     resolver.current = null;
     setChoice(null);
   };
+  const showUpdateBanner =
+    updateStatus !== null &&
+    ['available', 'downloading', 'verifying', 'ready', 'draining', 'installing', 'failed', 'unmanaged'].includes(
+      updateStatus.status,
+    );
+  const updatePercent =
+    updateStatus && updateStatus.totalBytes > 0
+      ? Math.min(100, Math.round((updateStatus.downloadedBytes / updateStatus.totalBytes) * 100))
+      : null;
   const connected = connection.connected && !editing;
   const done = tasks.filter((task) => task.phase === 'done').length;
   return (
@@ -336,6 +372,38 @@ export default function App() {
         {!ready && (
           <aside className="preview">
             当前为界面预览。连接网站和选择文件请使用 RivalHub Demo Uploader 桌面程序。
+          </aside>
+        )}
+        {showUpdateBanner && updateStatus && (
+          <aside
+            role={updateStatus.status === 'failed' ? 'alert' : 'status'}
+            className={updateStatus.status === 'failed' ? 'error' : 'preview'}
+          >
+            <div>
+              <strong>
+                {updateStatus.message || `发现新版本 ${updateStatus.targetVersion}`}
+              </strong>
+              {updateStatus.status === 'downloading' && updatePercent !== null && (
+                <p>下载进度：{updatePercent}%</p>
+              )}
+              {updateStatus.errorCode && <small>状态代码：{updateStatus.errorCode}</small>}
+            </div>
+            {updateStatus.canCancel && (
+              <button
+                className="text-button"
+                onClick={() => act(async () => setUpdateStatus(await native().cancel_update()))}
+              >
+                取消本次更新
+              </button>
+            )}
+            {updateStatus.canRetry && (
+              <button
+                className="text-button"
+                onClick={() => act(async () => setUpdateStatus(await native().retry_update()))}
+              >
+                重试更新
+              </button>
+            )}
           </aside>
         )}
         {problem && (
