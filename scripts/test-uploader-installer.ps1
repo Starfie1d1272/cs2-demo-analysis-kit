@@ -96,7 +96,9 @@ $updateArgs = @(
     '/SILENT', '/SP-', '/NORESTART', '/CLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS',
     "/DIR=`"$target`"", "/LOG=`"$updateLog`"", '/DAK_UPDATE_RELAUNCH=1', '/DAK_UPDATE_ID=ci-update-relaunch'
 )
-$updateProc = Start-Process $UpgradeInstaller -ArgumentList $updateArgs -Wait -PassThru
+# Omit -Wait because Start-Process -Wait also holds on the relaunched GUI child tree.
+$updateProc = Start-Process $UpgradeInstaller -ArgumentList $updateArgs -PassThru
+if (!$updateProc.WaitForExit(120000)) { throw 'Update-mode setup timed out' }
 if ($updateProc.ExitCode -ne 0) { throw "Update-mode setup failed: $($updateProc.ExitCode)" }
 $updateLogText = Get-Content $updateLog -Raw
 if ($updateLogText -notmatch 'DAK installer updateMode=1 updateId=ci-update-relaunch') { throw 'Update-mode marker missing from setup log' }
