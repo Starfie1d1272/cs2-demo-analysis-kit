@@ -170,16 +170,17 @@ describe('buildTimeline', () => {
 describe('selectRoundBombLifecycle', () => {
   const pos = { x: 0, y: 0, z: 0 };
 
-  it('sorts events before matching plant, defuse, and explode ticks', () => {
+  it('selects only the earliest resolution after plant (never both defused and exploded)', () => {
     const lifecycle = selectRoundBombLifecycle([
-      { roundNumber: 1, tick: 3000, type: 'exploded', site: 'a', actorIndex: null, position: pos },
+      { roundNumber: 1, tick: 3500, type: 'exploded', site: 'a', actorIndex: null, position: pos },
+      { roundNumber: 1, tick: 2000, type: 'defused', site: 'a', actorIndex: 1, position: pos },
       { roundNumber: 1, tick: 500, type: 'defused', site: 'a', actorIndex: 1, position: pos },
       { roundNumber: 1, tick: 1000, type: 'planted', site: 'a', actorIndex: 0, position: pos },
     ]);
 
     expect(lifecycle?.plant.tick).toBe(1000);
-    expect(lifecycle?.defuseTick).toBeNull();
-    expect(lifecycle?.explodeTick).toBe(3000);
+    expect(lifecycle?.defuseTick).toBe(2000);
+    expect(lifecycle?.explodeTick).toBeNull();
   });
 
   it('excludes post-round plants when maxPlantTick is provided', () => {

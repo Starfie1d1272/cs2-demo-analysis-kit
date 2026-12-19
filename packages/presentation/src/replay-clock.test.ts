@@ -120,23 +120,59 @@ describe('deriveReplayClock', () => {
     });
   });
 
-  it('ends active bomb phase on defuseTick even when legacy model lacks officialEndTick', () => {
+  it('ends active bomb phase on defuseTick even when officialEndTick is later or missing', () => {
     const plantTick = 1000 + 60 * TICKRATE;
     const defuseTick = plantTick + 10 * TICKRATE;
-    const round: ReplayClockRound = {
+    const legacyRound: ReplayClockRound = {
       freezeEndTick: 1000,
       bomb: { plantTick, defuseTick, explodeTick: null },
     };
-
-    expect(deriveReplayClock(round, defuseTick + TICKRATE, TICKRATE, 'cursor')).toMatchObject({
+    expect(deriveReplayClock(legacyRound, defuseTick + TICKRATE, TICKRATE, 'cursor')).toEqual({
       phase: 'round-end',
+      label: '结束',
       secondsRemaining: 0,
+      display: '结束',
       durationSource: 'observed',
     });
-    expect(deriveReplayClock(round, defuseTick, TICKRATE, 'event')).toMatchObject({
+    expect(deriveReplayClock(legacyRound, defuseTick, TICKRATE, 'event')).toMatchObject({
       phase: 'bomb',
       secondsRemaining: STANDARD_BOMB_SECONDS - 10,
       durationSource: 'standard',
+    });
+
+    const earlyDefuseRound: ReplayClockRound = {
+      freezeEndTick: 1000,
+      officialEndTick: 7000,
+      bomb: { plantTick: 4000, defuseTick: 4640, explodeTick: null },
+    };
+    expect(deriveReplayClock(earlyDefuseRound, 4641, TICKRATE, 'cursor')).toEqual({
+      phase: 'round-end',
+      label: '结束',
+      secondsRemaining: 0,
+      display: '结束',
+      durationSource: 'observed',
+    });
+    expect(deriveReplayClock(earlyDefuseRound, 4640, TICKRATE, 'event')).toMatchObject({
+      phase: 'bomb',
+      secondsRemaining: STANDARD_BOMB_SECONDS - 10,
+      durationSource: 'standard',
+    });
+  });
+
+  it('shows neutral 结束 instead of 下一回合 0:00 when no next-round anchor exists', () => {
+    const endTick = 1000 + 71 * TICKRATE;
+    const lastRound: ReplayClockRound = {
+      freezeEndTick: 1000,
+      officialEndTick: endTick,
+      bomb: null,
+    };
+
+    expect(deriveReplayClock(lastRound, endTick, TICKRATE, 'cursor')).toEqual({
+      phase: 'round-end',
+      label: '结束',
+      secondsRemaining: 0,
+      display: '结束',
+      durationSource: 'observed',
     });
   });
 
@@ -218,7 +254,13 @@ describe('formatTimelineEventLabel & projectTimelineEvents', () => {
         type: 'round-end',
         detail: { winnerSide: 'ct', endReason: 'time_ran_out' },
       }),
-    ).toBe('防守方获胜 · 时间耗尽');
+    ).toBe('防守方获胜 · 回合结束');
+    expect(
+      formatTimelineEventLabel({
+        type: 'round-end',
+        detail: { winnerSide: 't', endReason: 'target_bombed' },
+      }),
+    ).toBe('进攻方获胜 · 爆炸');
   });
 
   it('projects facts using event mode so decisive end-tick kills keep their clock', () => {

@@ -76,7 +76,9 @@ function roundTimeLabelFor(
     'event',
   );
   if (state.phase === 'round-end') return '结束';
-  if (state.phase === 'bomb') return `C4 ${state.display}`;
+  if (state.phase === 'bomb') {
+    return state.durationSource === 'standard' ? `C4 ≈${state.display}` : `C4 ${state.display}`;
+  }
   return state.display;
 }
 

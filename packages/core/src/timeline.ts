@@ -24,12 +24,13 @@ export function selectRoundBombLifecycle(
       event.type === 'planted' && (maxPlantTick === undefined || event.tick <= maxPlantTick),
   );
   if (!plant) return null;
+  const resolution = sorted.find(
+    (event) => (event.type === 'defused' || event.type === 'exploded') && event.tick >= plant.tick,
+  );
   return {
     plant,
-    defuseTick:
-      sorted.find((event) => event.type === 'defused' && event.tick >= plant.tick)?.tick ?? null,
-    explodeTick:
-      sorted.find((event) => event.type === 'exploded' && event.tick >= plant.tick)?.tick ?? null,
+    defuseTick: resolution?.type === 'defused' ? resolution.tick : null,
+    explodeTick: resolution?.type === 'exploded' ? resolution.tick : null,
   };
 }
 

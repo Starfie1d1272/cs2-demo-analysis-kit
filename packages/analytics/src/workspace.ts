@@ -70,7 +70,7 @@ export function buildMatchWorkspaceFromAnalysis(
   }));
 
   return matchWorkspaceModelSchema.parse({
-    version: 'cs2-demo-analysis-kit/workspace-0.2',
+    version: 'cs2-demo-analysis-kit/workspace-0.3',
     sourceSchemaVersion: bundle.sourceSchemaVersion,
     title: view.title,
     subtitle: view.subtitle,
@@ -899,10 +899,10 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
   const sortedPackageRounds = [...pkg.rounds].sort((a, b) => a.startTick - b.startTick);
   const targetEndTickByRound = new Map<number, number>();
   sortedPackageRounds.forEach((round, index) => {
-    targetEndTickByRound.set(
-      round.roundNumber,
-      sortedPackageRounds[index + 1]?.startTick ?? round.endTick,
-    );
+    const nextStartTick = sortedPackageRounds[index + 1]?.startTick;
+    if (nextStartTick != null) {
+      targetEndTickByRound.set(round.roundNumber, nextStartTick);
+    }
   });
   const economyByRoundPlayer = new Map(
     pkg.playerEconomies.map((row) => [`${row.roundNumber}:${row.playerIndex}`, row]),
@@ -917,7 +917,7 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
     };
 
     const officialEndTick = endTickByRound.get(roundRow.roundNumber);
-    const targetEndTick = targetEndTickByRound.get(roundRow.roundNumber) ?? officialEndTick;
+    const targetEndTick = targetEndTickByRound.get(roundRow.roundNumber);
 
     return {
       roundNumber: roundRow.roundNumber,
@@ -974,13 +974,17 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
       bomb: buildRoundBomb(bombsByRound.get(roundRow.roundNumber) ?? []),
       groundBombs: buildGroundBombs(
         bombsByRound.get(roundRow.roundNumber) ?? [],
-        targetEndTick ?? roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
+        targetEndTick ??
+          officialEndTick ??
+          roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
       ),
       groundDefusers: buildGroundDefusers(
         roundRow,
         replay.meta.coordScale || 1,
         sourceRound?.freezeEndTick ?? roundRow.startTick,
-        targetEndTick ?? roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
+        targetEndTick ??
+          officialEndTick ??
+          roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
       ),
       players: roundRow.players.map((player) => {
         // v3 起 x/y/z/yaw 为差分编码，flash 改为独立列（0.1 秒单位，flags 不再含致盲位）

@@ -84,6 +84,35 @@ function observedBombResolutionTick(bomb: ReplayClockRound['bomb']): number | nu
  * - Active round phase: always uses `STANDARD_ROUND_SECONDS` (`durationSource: 'standard'`) because
  *   current v3 ZIP exports omit `mp_roundtime` and map unknown end reasons to `time_ran_out`.
  */
+function roundEndClockState(
+  round: ReplayClockRound,
+  endBoundaryTick: number,
+  currentTick: number,
+  safeTickrate: number,
+): ReplayClockState {
+  const hasNextRoundAnchor =
+    round.targetEndTick != null &&
+    Number.isFinite(round.targetEndTick) &&
+    round.targetEndTick > endBoundaryTick;
+  if (!hasNextRoundAnchor) {
+    return {
+      phase: 'round-end',
+      label: '结束',
+      secondsRemaining: 0,
+      display: '结束',
+      durationSource: 'observed',
+    };
+  }
+  const secondsRemaining = Math.max(0, (round.targetEndTick! - currentTick) / safeTickrate);
+  return {
+    phase: 'round-end',
+    label: '下一回合',
+    secondsRemaining,
+    display: formatClockSeconds(secondsRemaining),
+    durationSource: 'observed',
+  };
+}
+
 export function deriveReplayClock(
   round: ReplayClockRound,
   currentTick: number,
@@ -105,23 +134,22 @@ export function deriveReplayClock(
     round.officialEndTick != null && Number.isFinite(round.officialEndTick)
       ? round.officialEndTick
       : null;
-  const endBoundaryTick = officialEndTick ?? observedBombResolutionTick(round.bomb);
+  const bombEndTick = observedBombResolutionTick(round.bomb);
+  const endBoundaryTick = officialEndTick ?? bombEndTick;
   if (endBoundaryTick != null && isPastBoundary(currentTick, endBoundaryTick, mode)) {
-    const endTick =
-      round.targetEndTick != null && Number.isFinite(round.targetEndTick)
-        ? round.targetEndTick
-        : endBoundaryTick;
-    const secondsRemaining = Math.max(0, (endTick - currentTick) / safeTickrate);
-    return {
-      phase: 'round-end',
-      label: '下一回合',
-      secondsRemaining,
-      display: formatClockSeconds(secondsRemaining),
-      durationSource: 'observed',
-    };
+    return roundEndClockState(round, endBoundaryTick, currentTick, safeTickrate);
   }
 
   if (round.bomb && currentTick >= round.bomb.plantTick) {
+    if (bombEndTick != null && isPastBoundary(currentTick, bombEndTick, mode)) {
+      return {
+        phase: 'round-end',
+        label: '结束',
+        secondsRemaining: 0,
+        display: '结束',
+        durationSource: 'observed',
+      };
+    }
     const hasObservedExplosion =
       round.bomb.explodeTick != null &&
       Number.isFinite(round.bomb.explodeTick) &&
@@ -185,7 +213,6 @@ const END_REASON_LABELS: Record<string, string> = {
   ct_win: '歼灭',
   target_bombed: '爆炸',
   bomb_defused: '拆包',
-  time_ran_out: '时间耗尽',
 };
 
 export function formatTimelineEventLabel(fact: TimelineFactLabelInput): string {
@@ -202,7 +229,8 @@ export function formatTimelineEventLabel(fact: TimelineFactLabelInput): string {
     }
     case 'round-end': {
       const side = fact.detail.winnerSide === 't' ? '进攻方' : '防守方';
-      return `${side}获胜 · ${END_REASON_LABELS[fact.detail.endReason] ?? fact.detail.endReason}`;
+      const reason = END_REASON_LABELS[fact.detail.endReason];
+      return reason ? `${side}获胜 · ${reason}` : `${side}获胜 · 回合结束`;
     }
   }
 }

@@ -68,7 +68,7 @@ export function analyzeDemoPackage(
   const heatmap = buildHeatmap(pkg);
 
   return analysisBundleSchema.parse({
-    version: 'cs2-demo-analysis-kit/1.0',
+    version: 'cs2-demo-analysis-kit/2.0',
     sourceSchemaVersion: pkg.manifest.schemaVersion,
     provenance: {
       analysisVersion: CORE_ANALYSIS_VERSION,

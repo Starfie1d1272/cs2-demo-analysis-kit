@@ -450,7 +450,7 @@ export function ReplayViewer({
             }
           >
             <span>{replayClock.label === '回合' ? '回合时间' : replayClock.label}</span>
-            <strong>{replayClock.display}</strong>
+            {replayClock.display !== replayClock.label && <strong>{replayClock.display}</strong>}
           </div>
           <div className="dak-replay-techline" aria-label="回放技术信息">
             <span>R{round.roundNumber}</span>
