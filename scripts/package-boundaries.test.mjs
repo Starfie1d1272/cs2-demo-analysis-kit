@@ -24,6 +24,17 @@ test('Core can adapt and collect frozen Stats facts', () => {
   check('core', "import type { MapRoundFacts, RoundFact, ManAdvantageCounts, PerformanceMapFacts, RatioSample } from '@cs2-toolkit/stats';", ['@cs2-toolkit/stats']);
   check('core', "import { collectRoundStats } from '@cs2-toolkit/stats';", ['@cs2-toolkit/stats']);
 });
+test('contract may import only cs2-demo-format root, never parser subpath', () => {
+  check('contract', "import { manifestSchema } from 'cs2-demo-format';", ['cs2-demo-format']);
+  assert.throws(
+    () => check('contract', "import { parseDemoPackage } from 'cs2-demo-format/parser';", ['cs2-demo-format']),
+    /only cs2-demo-format root entry/,
+  );
+  assert.throws(
+    () => check('core', "import { parseDemoPackage } from 'cs2-demo-format/parser';", ['cs2-demo-format']),
+    /only cs2-demo-format root entry/,
+  );
+});
 test('consumer declaration does not permit undeclared deps or cross-package source paths', () => {
   assert.throws(() => check('react', "import { X } from '@cs2dak/maps/calibration';"), /undeclared dependency/);
   assert.throws(() => check('maps', "import { X } from '../../core/src/index.js';"), /cross-package relative import/);
@@ -70,7 +81,6 @@ test('test fixture helpers cannot enter published tarballs or production imports
   for (const file of ['dist/test-fixtures.js', 'dist/test-fixtures.d.ts', 'dist\\test-fixtures.js', 'dist/__tests__/helper.js', 'dist/index.test.d.ts', 'src/index.ts']) {
     assert.equal(isPublishableFile(file), false, file);
   }
-  assert.equal(isPublishableFile('dist/vendor/upstream-artifacts.json'), true);
   assert.equal(isPublishableFile('map-zones/de_ancient.json'), true);
   assert.throws(() => check('presentation', "import { x } from './test-fixtures';"), /production import of test/);
 });

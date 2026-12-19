@@ -14,7 +14,6 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { bundledDependencies } from './lib/bundled-dependencies.mjs';
 import { isPublishableFile, isWithin } from './lib/package-files.mjs';
 import { packageImports } from './lib/package-imports.mjs';
 import {
@@ -113,18 +112,15 @@ try {
     );
     command('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts'], consumer);
     const isUiConsumer = name === 'presentation' || name === 'react';
+    const isFactsConsumer = name === 'core' || name === 'contract';
     for (const installedPath of Object.keys(json(join(consumer, 'package-lock.json')).packages)) {
       const dependency = dependencyName(installedPath.split('node_modules/').at(-1));
-      assert.ok(
-        !Object.hasOwn(bundledDependencies, dependency),
-        `${name}: source-only upstream installed ${dependency}`,
-      );
       if (isUiConsumer)
         assert.ok(
           !forbiddenUiDependencies.has(dependency),
           `${name}: installed analysis dependency ${dependency}`,
         );
-      if (name === 'core' || name === 'contract')
+      if (isFactsConsumer)
         assert.ok(
           !forbiddenFactsDependencies.has(dependency),
           `${name}: installed non-fact dependency ${dependency}`,
@@ -167,19 +163,6 @@ try {
           ),
         );
       }
-      for (const [dependency, policy] of Object.entries(bundledDependencies)) {
-        for (const kind of ['dependencies', 'peerDependencies', 'optionalDependencies'])
-          assert.ok(
-            !manifest[kind]?.[dependency],
-            `${n}: source-only upstream in consumer manifest`,
-          );
-        if (manifest.devDependencies?.[dependency])
-          assert.equal(
-            manifest.devDependencies[dependency],
-            policy.version,
-            `${n}: build input version mismatch`,
-          );
-      }
       if (isUiConsumer) {
         for (const file of walk(installed).filter((f) => /\.(js|d\.ts)$/.test(f))) {
           for (const { specifier } of packageImports(readFileSync(file, 'utf8'), file)) {
@@ -190,56 +173,20 @@ try {
           }
         }
       }
-      for (const file of walk(installed).filter((f) => /\.(js|d\.ts)$/.test(f))) {
-        for (const { specifier } of packageImports(readFileSync(file, 'utf8'), file)) {
-          assert.ok(
-            !Object.keys(bundledDependencies).some(
-              (name) => specifier === name || specifier.startsWith(name + '/'),
-            ),
-            `${file}: upstream source import escaped published JS/declarations`,
-          );
-        }
-      }
-      const provenancePath = join(installed, 'dist/vendor/upstream-artifacts.json');
-      if (walk(installed).includes(provenancePath)) {
-        for (const provenance of json(provenancePath)) {
-          const policy = bundledDependencies[provenance.name];
-          assert.ok(policy, `${n}: unknown bundled upstream`);
-          for (const key of ['version', 'integrity', 'tarball', 'licenseSource'])
-            assert.equal(provenance[key], policy[key]);
-          assert.equal(
-            createHash('sha256')
-              .update(readFileSync(join(installed, 'dist/vendor', policy.license)))
-              .digest('hex'),
-            policy.licenseSha256,
-          );
-          assert.equal(
-            createHash('sha256')
-              .update(readFileSync(join(installed, 'dist/vendor', policy.file)))
-              .digest('hex'),
-            provenance.outputSha256,
-          );
-          for (const [source, hash] of Object.entries(provenance.sourceHashes))
-            assert.equal(hash, policy.sourceHashes[source]);
-          assert.ok(
-            Object.keys(provenance.declarationHashes ?? {}).length,
-            `${n}: generated declaration provenance missing`,
-          );
-          for (const [file, hash] of Object.entries(provenance.declarationHashes)) {
-            const declaration = resolve(installed, 'dist/vendor', file);
+      if (isFactsConsumer) {
+        for (const file of walk(installed).filter((f) => /\.(js|d\.ts)$/.test(f))) {
+          for (const { specifier } of packageImports(readFileSync(file, 'utf8'), file)) {
             assert.ok(
-              isWithin(join(installed, 'dist/vendor'), declaration),
-              `${n}: declaration provenance path escaped`,
-            );
-            assert.match(file, /\.d\.ts$/);
-            assert.equal(
-              createHash('sha256').update(readFileSync(declaration)).digest('hex'),
-              hash,
-              `${n}: generated declaration changed`,
+              !specifier.startsWith('cs2-demo-format/'),
+              `${file}: facts artifact must not import cs2-demo-format subpath ${specifier}`,
             );
           }
         }
       }
+      assert.ok(
+        !walk(installed).some((file) => relative(installed, file).startsWith('dist/vendor')),
+        `${n}: legacy dist/vendor artifact must not be published`,
+      );
       for (const [key, entry] of Object.entries(manifest.exports)) {
         if (key.endsWith('.css')) {
           assert.equal(entry, './dist/theme.css');

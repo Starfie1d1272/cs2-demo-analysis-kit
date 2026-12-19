@@ -10,4 +10,6 @@ trustPolicyExcludePrune: true
 blockExoticSubdeps: true
 minimumReleaseAgeExclude:
   - '@cs2-toolkit/*'
+  - '@rivalhub/rival-rating'
+  - cs2-demo-format
 verifyDepsBeforeRun: error

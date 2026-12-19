@@ -269,7 +269,7 @@ fresh checkout 冻结安装后先 `pnpm build:packages`，再按需进行类型�
 
 公共 JS/types 指向 dist；React theme.css 按 CSS side effect 发布；map-assets 显式公开 JSON 资源。测试和 build metadata 排除在 tgz 外。UI 消费另外验证 SSR 和浏览器 bundle；安装、声明与浏览器依赖图均检查领域隔离。
 
-format 3.1.0 与 rating 0.3.0 是精确 build-only 输入。DAK 从原版源生成私有 JS 和完整声明，记录源/声明哈希及 MIT 许可证；消费者无需安装上游源码包。更新上游版本时同步 `scripts/lib/bundled-dependencies.mjs` 并重跑完整 consumer gate。历史记录见 [artifact audit](research/public-package-artifact-audit.md)，本轮验证见 [领域重构记录](research/2026-11-01-package-domain-architecture.md)。
+`cs2-demo-format`（`v6.0.0+`，`jszip` 为可选 peer）与 `@rivalhub/rival-rating` 均发布标准编译 ESM + `.d.ts`，分别由 `@cs2dak/contract` 与 `@cs2dak/rating` 作为常规 runtime dependency 声明，不再经 DAK build 生成 `dist/vendor` 产物。桌面成品继续通过 `scripts/distribution-notices.mjs` 分发完整许可证原文，并在 `upstream-license-provenance.json` 中分别记录原生 `cs2df` 与 npm 包版本。历史记录见 [artifact audit](research/public-package-artifact-audit.md)，本轮验证见 [领域重构记录](research/2026-11-01-package-domain-architecture.md)。
 
 默认全包 gate 保留 Linux/Ubuntu 平台要求。其他平台可显式使用 `node scripts/public-package-smoke.mjs --local-platform`，结果仅适用于输出的本机平台；`--skip-build` 只用于已有最新生产包构建的场景。本轮 macOS / Node 26.9.0 的十三包 tgz、UI SSR/browser bundle 与地图专项通过；Linux、Windows 和浏览器交互验收需分别执行。正式 npm publish/tag 继续遵守本文件发布流程。
 

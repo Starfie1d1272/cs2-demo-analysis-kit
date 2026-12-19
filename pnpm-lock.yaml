@@ -405,13 +405,12 @@ importers:
 
   packages/contract:
     dependencies:
+      cs2-demo-format:
+        specifier: 6.0.0
+        version: 6.0.0(jszip@3.10.2)(zod@4.6.7)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
-    devDependencies:
-      cs2-demo-format:
-        specifier: 5.0.0
-        version: 5.0.0(zod@4.6.7)
 
   packages/core:
     dependencies:
@@ -497,13 +496,12 @@ importers:
 
   packages/rating:
     dependencies:
+      '@rivalhub/rival-rating':
+        specifier: 0.3.1
+        version: 0.3.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
-    devDependencies:
-      '@rivalhub/rival-rating':
-        specifier: 0.3.0
-        version: 0.3.0
 
   packages/react:
     dependencies:
@@ -929,8 +927,8 @@ packages:
     resolution: {integrity: sha512-pOr5+q1fLYKwFN3LAJuGZEnfXDcQ73zqgDHMtGy+K+uIoUqyY+6MeDCWFwfu+4EFuq76I5EPFofoNAI+Bmmq4A==}
     engines: {node: '>=22.13'}
 
-  '@rivalhub/rival-rating@0.3.0':
-    resolution: {integrity: sha512-EP2XgFC7IFxrkuM0a+Za0TZEoW+OU3he5KC6J+D1CLLnneXS391wgVzq5Gj1/j6sWck3btkPgAH+jst3Ax7xrA==}
+  '@rivalhub/rival-rating@0.3.1':
+    resolution: {integrity: sha512-4tiEYMYBHZaoxq2dVo9GLaH6L50f2/h9qV3e2hiY9DNxufLWOM4GIjI6O5W2gJ0wuHq+Jqek0favNC25TO7d9A==}
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     resolution: {integrity: sha512-XvouOmCwiV6erLhn4u3gtzT3RE/tXmtG+0HS4r7t1sbUmSLzK4ZUsi8/dexfb/jGEgmjdh+9vWjsOz6pjpHw0Q==}
@@ -1221,10 +1219,15 @@ packages:
   core-util-is@1.0.3:
     resolution: {integrity: sha512-ZQBvi1DcpJ4GDqanjucZ2Hj3wEO5pZDS89BWbkcrvdxksJorwUDDZamX9ldFkp9aw2lmBDLgkObEA4DWNJ9FYQ==}
 
-  cs2-demo-format@5.0.0:
-    resolution: {integrity: sha512-RrEL9ICi0UvLjfH768ev3o4oHhspB6HeV2aSwqCMj3QqSOPldk/UWHGgEQ+xn3zcTN4x0VCgxO2Je/NDW34UHw==}
+  cs2-demo-format@6.0.0:
+    resolution: {integrity: sha512-Qc9POOCO9o+424IsmyIW9r2lQ9DxmNmM9jIrZ8Rd2kX0Cqn/HUDvtN5vt6hwrti0l8q8AOkK2sOApmB1xXn5/A==}
+    engines: {node: '>=24.0.0'}
     peerDependencies:
+      jszip: ^3.10.2
       zod: '>=4.6.6 <5'
+    peerDependenciesMeta:
+      jszip:
+        optional: true
 
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
@@ -2034,7 +2037,7 @@ snapshots:
 
   '@pnpm/deps.graph-sequencer@1100.0.1': {}
 
-  '@rivalhub/rival-rating@0.3.0': {}
+  '@rivalhub/rival-rating@0.3.1': {}
 
   '@rolldown/binding-android-arm-eabi@1.4.0':
     optional: true
@@ -2193,10 +2196,11 @@ snapshots:
 
   core-util-is@1.0.3: {}
 
-  cs2-demo-format@5.0.0(zod@4.6.7):
+  cs2-demo-format@6.0.0(jszip@3.10.2)(zod@4.6.7):
     dependencies:
-      jszip: 3.10.2
       zod: 4.6.7
+    optionalDependencies:
+      jszip: 3.10.2
 
   csstype@3.2.4: {}
 

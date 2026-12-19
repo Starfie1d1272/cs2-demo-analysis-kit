@@ -4,16 +4,15 @@ import path, { dirname, join, resolve } from 'node:path';
 import { isTestFile, isWithin } from './lib/package-files.mjs';
 import { fileURLToPath } from 'node:url';
 import { packageImports } from './lib/package-imports.mjs';
-import { bundledDependencies } from './lib/bundled-dependencies.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Core consumes the public frozen-fact/statistics contract directly.
 export const allowedDependencies = {
-  contract: ['zod'],
+  contract: ['cs2-demo-format', 'zod'],
   maps: ['@cs2-toolkit/game-data'],
   'map-assets': ['@cs2dak/maps'],
   core: ['@cs2dak/contract', '@cs2-toolkit/stats'],
-  rating: ['zod'],
+  rating: ['@rivalhub/rival-rating', 'zod'],
   cohort: ['@cs2dak/rating', 'zod'],
   tactics: ['@cs2dak/contract', '@cs2dak/core', '@cs2dak/maps', '@cs2dak/map-assets', 'zod'],
   'demo-io': ['@cs2dak/contract', '@cs2dak/core', 'jszip'],
@@ -59,10 +58,6 @@ export const allowedDependencies = {
     'zod',
   ],
 };
-const allowedBuildDependencies = {
-  contract: ['cs2-demo-format'],
-  rating: ['@rivalhub/rival-rating'],
-};
 export const forbiddenUiDependencies = new Set([
   '@cs2dak/contract',
   '@cs2dak/core',
@@ -84,7 +79,6 @@ export const forbiddenFactsDependencies = new Set([
     .filter((name) => !['core', 'contract'].includes(name))
     .map((name) => `@cs2dak/${name}`),
   '@rivalhub/rival-rating',
-  'cs2-demo-format',
   'jszip',
 ]);
 
@@ -151,10 +145,15 @@ export function checkImport(
     return;
   }
   const dependency = dependencyName(specifier);
+  if ((owner === 'contract' || owner === 'core') && dependency === 'cs2-demo-format') {
+    assert.equal(
+      specifier,
+      'cs2-demo-format',
+      `${file}: facts package must import only cs2-demo-format root entry, got ${specifier}`,
+    );
+  }
   assert.ok(
-    [...allowedDependencies[owner], ...(allowedBuildDependencies[owner] ?? [])].includes(
-      dependency,
-    ),
+    allowedDependencies[owner].includes(dependency),
     `${file}: forbidden edge ${owner} -> ${specifier}`,
   );
   assert.ok(declared.has(dependency), `${file}: undeclared dependency ${dependency}`);
@@ -180,15 +179,6 @@ export function checkBoundaries(repoRoot = root) {
         allowed.includes(dependency),
         `${owner}: forbidden manifest dependency ${dependency}`,
       );
-    for (const dependency of allowedBuildDependencies[owner] ?? []) {
-      if (manifest.devDependencies?.[dependency] == null) continue;
-      assert.equal(
-        manifest.devDependencies[dependency],
-        bundledDependencies[dependency].version,
-        `${owner}: upstream build dependency must be exact`,
-      );
-      declared.add(dependency);
-    }
     for (const file of files(join(directory, 'src')).filter(
       (f) => /\.tsx?$/.test(f) && !isTestFile(f),
     )) {
