@@ -156,7 +156,7 @@ def test_zip_selection_hash_copy_and_archive_upload(api, tmp_path, monkeypatch, 
             "X-Archive-Sha256": archive_hash,
             "X-Schema-Version": schema,
             "X-Exporter-Version": exporter,
-            "X-Uploader-Version": uploader.__version__,
+            "X-Uploader-Version": uploader.UPLOADER_VERSION,
         },
         payload,
     )

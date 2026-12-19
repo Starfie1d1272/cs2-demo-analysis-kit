@@ -675,3 +675,173 @@ def test_sign_script_rejects_empty_verify_public_key(tmp_path: Path):
     )
     assert proc.returncode != 0
     assert not out.exists()
+
+
+def test_independent_uploader_tag_urls_and_version_source():
+    from cs2dak.update_verify import _is_versioned_release_url
+    from cs2dak.uploader_update import read_uploader_version
+
+    name = "RivalHub-Demo-Uploader-Setup-1.0.0.exe"
+    assert _is_versioned_release_url(
+        f"https://dakupdate.starfie1d.top/releases/uploader-v1.0.0/{name}", "1.0.0", name
+    )
+    assert _is_versioned_release_url(
+        f"https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/download/uploader-v1.0.0/{name}",
+        "1.0.0",
+        name,
+    )
+    expected = json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "apps" / "rivalhub-uploader" / "package.json"
+        ).read_text(encoding="utf-8")
+    )["version"]
+    assert read_uploader_version() == expected
+
+
+def test_loop_guarded_cached_version_still_discovers_newer_hotfix(tmp_path: Path, monkeypatch):
+    from cs2dak.uploader_update import OFFICIAL_RELEASE_PAGE
+
+    assert "q=uploader-v" in OFFICIAL_RELEASE_PAGE
+    private, public_b64 = _keypair()
+    old_bytes = b"installer-101"
+    old_manifest = _manifest_bytes(
+        "1.0.1", size=len(old_bytes), sha256=hashlib.sha256(old_bytes).hexdigest()
+    )
+    old_sig = _sign(private, old_manifest)
+    hotfix_bytes = b"installer-102"
+    hotfix_manifest = _manifest_bytes(
+        "1.0.2", size=len(hotfix_bytes), sha256=hashlib.sha256(hotfix_bytes).hexdigest()
+    )
+    hotfix_sig = _sign(private, hotfix_manifest)
+    from cs2dak.updater import updates_dir
+
+    userdata = tmp_path / "userdata"
+    updates = userdata / "updates"
+    updates.mkdir(parents=True)
+    cache_dir = updates_dir(updates)
+    (cache_dir / "RivalHub-Demo-Uploader-Setup-1.0.1.exe").write_bytes(old_bytes)
+    (updates / "staged-manifest.json").write_bytes(old_manifest)
+    (updates / "staged-manifest.json.sig").write_bytes(old_sig)
+    (updates / "last-attempt.json").write_text(
+        json.dumps({"version": "1.0.1", "status": "failed"}), encoding="utf-8"
+    )
+    manifest_url = "https://dakupdate.starfie1d.top/releases/uploader/latest.json"
+    coord = UploaderUpdateCoordinator(
+        userdata,
+        current_version="1.0.0",
+        public_key_b64=public_b64,
+        manifest_pairs=[(manifest_url, manifest_url + ".sig")],
+        install_detector=lambda: ManagedInstallInfo(
+            managed=True,
+            reason="inno_managed",
+            install_dir=tmp_path / "app",
+            installed_version="1.0.0",
+        ),
+        opener=lambda req, timeout: _FakeResponse(
+            hotfix_sig if req.full_url.endswith(".sig") else hotfix_manifest
+        ),
+        platform="win32",
+    )
+    state = coord.check()
+    assert state["status"] == "available"
+    assert state["targetVersion"] == "1.0.2"
+    assert not (updates / "staged-manifest.json").exists()
+    assert not (cache_dir / "RivalHub-Demo-Uploader-Setup-1.0.1.exe").exists()
+
+
+def test_github_manifest_fallback_when_r2_unavailable(tmp_path: Path):
+    from cs2dak.uploader_update import GITHUB_RELEASES_API
+
+    private, public_b64 = _keypair()
+    gh_tag = "uploader-v1.0.2"
+    gh_manifest_url = f"https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/download/{gh_tag}/uploader-manifest.json"
+    gh_installer_url = f"https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/download/{gh_tag}/RivalHub-Demo-Uploader-Setup-1.0.2.exe"
+    manifest = _manifest_bytes("1.0.2", urls=[gh_installer_url])
+    sig = _sign(private, manifest)
+    api_payload = json.dumps(
+        [
+            {"tag_name": "v0.8.15", "draft": False, "prerelease": False},
+            {"tag_name": "uploader-v1.0.3", "draft": True, "prerelease": False},
+            {"tag_name": "uploader-v1.0.2", "draft": False, "prerelease": False},
+        ]
+    ).encode("utf-8")
+
+    def opener(req, timeout):
+        url = req.full_url
+        if "dakupdate.starfie1d.top" in url:
+            raise urllib.error.URLError(socket.gaierror("r2 down"))
+        if url == GITHUB_RELEASES_API:
+            return _FakeResponse(api_payload)
+        if url == gh_manifest_url:
+            return _FakeResponse(manifest)
+        if url == gh_manifest_url + ".sig":
+            return _FakeResponse(sig)
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    coord = UploaderUpdateCoordinator(
+        tmp_path / "userdata",
+        current_version="1.0.0",
+        public_key_b64=public_b64,
+        install_detector=lambda: ManagedInstallInfo(
+            managed=True,
+            reason="inno_managed",
+            install_dir=tmp_path / "app",
+            installed_version="1.0.0",
+        ),
+        opener=opener,
+        platform="win32",
+    )
+    state = coord.check()
+    assert state["status"] == "available"
+    assert state["targetVersion"] == "1.0.2"
+
+
+def test_force_recheck_reuses_single_non_overlapping_worker(tmp_path: Path, monkeypatch):
+    entered = threading.Event()
+    release = threading.Event()
+    active = 0
+    max_active = 0
+    lock = threading.Lock()
+    calls = 0
+
+    coord = UploaderUpdateCoordinator(
+        tmp_path / "userdata",
+        current_version="1.0.0",
+        public_key_b64="",
+        install_detector=lambda: ManagedInstallInfo(
+            managed=True,
+            reason="inno_managed",
+            install_dir=tmp_path / "app",
+            installed_version="1.0.0",
+        ),
+        platform="win32",
+    )
+
+    def fake_check(**kwargs):
+        nonlocal active, max_active, calls
+        with lock:
+            calls += 1
+            active += 1
+            max_active = max(max_active, active)
+            call_no = calls
+        try:
+            if call_no == 1:
+                entered.set()
+                release.wait(timeout=5)
+            return coord._set_state(status="up_to_date", managed=True)
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(coord, "check", fake_check)
+    coord.start_background_flow()
+    assert entered.wait(timeout=2)
+    first_worker = coord._worker
+    state = coord.request_check()
+    assert state["status"] == "checking"
+    assert coord._worker is first_worker
+    release.set()
+    first_worker.join(timeout=2)
+    assert not first_worker.is_alive()
+    assert calls == 2
+    assert max_active == 1

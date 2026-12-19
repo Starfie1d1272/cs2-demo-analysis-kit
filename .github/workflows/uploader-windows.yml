@@ -81,7 +81,7 @@ jobs:
       - name: Build upgrade fixture and verify isolated installation
         shell: pwsh
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $version = (Get-Content apps/rivalhub-uploader/package.json -Raw | ConvertFrom-Json).version
           $next = [version]$version
           $upgrade = "$($next.Major).$($next.Minor).$($next.Build + 1)"
           ./scripts/build-uploader-installer.ps1 -Version $upgrade -OutputDir "$env:RUNNER_TEMP/uploader-upgrade-fixture"

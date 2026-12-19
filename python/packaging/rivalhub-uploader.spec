@@ -48,6 +48,10 @@ build_channel_file = ROOT / "build-channel.txt"
 if build_channel_file.is_file():
     datas.append((str(build_channel_file), "."))
 
+uploader_version_file = ROOT / "uploader-version.txt"
+if uploader_version_file.is_file():
+    datas.append((str(uploader_version_file), "."))
+
 # Runtime version for diagnostic logs.
 for package in (
     ("cs2dak", "pywebview", "cryptography")

@@ -49,7 +49,6 @@ jobs:
     name: Publish stable desktop release
     needs: build
     runs-on: ubuntu-latest
-    environment: desktop-release
     permissions:
       contents: write
     env:
@@ -141,33 +140,7 @@ jobs:
               install.runtime.urls[0] !== runtime.urls[0]) {
             throw new Error('Studio runtime manifests disagree');
           }
-
-          const manifest = {
-            schemaVersion: 'cs2-demo-analysis-kit/uploader-distribution-1',
-            version,
-            publishedAt: new Date().toISOString(),
-            assets: {
-              windows: asset(`rivalhub-demo-uploader-windows-${version}.zip`),
-              windowsInstaller: asset(`RivalHub-Demo-Uploader-Setup-${version}.exe`),
-              macos: asset(`rivalhub-demo-uploader-${version}.dmg`),
-            },
-          };
-          fs.writeFileSync('dist/uploader-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
           NODE
-
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          python-version: '3.15.2'
-          enable-cache: true
-
-      - name: Sign Uploader manifest (Ed25519)
-        env:
-          UPLOADER_UPDATE_SIGNING_KEY: ${{ secrets.UPLOADER_UPDATE_SIGNING_KEY }}
-        run: |
-          client_pubkey="$(uv run --project python --frozen python -c 'from cs2dak.uploader_update import UPLOADER_MANIFEST_PUBLIC_KEY; print(UPLOADER_MANIFEST_PUBLIC_KEY)')"
-          uv run --project python --frozen python scripts/sign-update-manifest.py \
-            dist/uploader-manifest.json dist/uploader-manifest.json.sig \
-            --verify-public-key "$client_pubkey"
 
       - name: Upload and verify versioned R2 assets
         env:
@@ -182,12 +155,9 @@ jobs:
           version="${RELEASE_TAG#v}"
           prefix="s3://${R2_BUCKET}/releases/${RELEASE_TAG}"
           runtime="dak-studio-windows-${version}.zip"
-          uploader_zip="rivalhub-demo-uploader-windows-${version}.zip"
-          uploader_dmg="rivalhub-demo-uploader-${version}.dmg"
-          uploader_setup="RivalHub-Demo-Uploader-Setup-${version}.exe"
 
           for name in "$runtime" "dak-studio-windows-${version}-full.zip" "DAK-Studio-Setup-${version}.exe" \
-            "$uploader_zip" "$uploader_dmg" "$uploader_setup" install-manifest.json uploader-manifest.json uploader-manifest.json.sig latest-v2.json; do
+            install-manifest.json latest-v2.json; do
             cache="public, max-age=31536000, immutable"
             disposition=()
             case "$name" in
@@ -195,18 +165,15 @@ jobs:
               *.dmg) type=application/x-apple-diskimage ;;
               *.exe) type=application/vnd.microsoft.portable-executable ;;
               *.json) type=application/json ;;
-              *.sig) type="text/plain; charset=utf-8" ;;
             esac
             case "$name" in
-              "$uploader_zip"|"$uploader_dmg") disposition=(--content-disposition "attachment; filename=$name") ;;
               latest-v2.json) cache="public, max-age=300" ;;
             esac
             aws s3 cp "dist/$name" "$prefix/$name" --endpoint-url "$R2_ENDPOINT" \
               --content-type "$type" --cache-control "$cache" "${disposition[@]}"
           done
 
-          for name in "$runtime" "$uploader_zip" "$uploader_dmg" "$uploader_setup" \
-            install-manifest.json uploader-manifest.json uploader-manifest.json.sig latest-v2.json; do
+          for name in "$runtime" install-manifest.json latest-v2.json; do
             aws s3 cp "$prefix/$name" "$RUNNER_TEMP/r2-asset" --endpoint-url "$R2_ENDPOINT"
             cmp "dist/$name" "$RUNNER_TEMP/r2-asset"
           done
@@ -230,7 +197,7 @@ jobs:
 
           ### RivalHub Demo Uploader
 
-          Windows 推荐使用 `RivalHub-Demo-Uploader-Setup-<version>.exe`，也可完整解压 `rivalhub-demo-uploader-windows-<version>.zip` 使用。macOS 使用 `rivalhub-demo-uploader-<version>.dmg`。首次连接通过浏览器完成 RivalHub 授权。
+          RivalHub Demo Uploader 已拆分为独立发版（`uploader-v*`），请前往对应 Release 页面下载最新版本。
 
           ---
 
@@ -247,8 +214,6 @@ jobs:
             dist/*.zip
             dist/*.exe
             dist/install-manifest.json
-            dist/uploader-manifest.json
-            dist/uploader-manifest.json.sig
             dist/latest-v2.json
           body_path: ${{ runner.temp }}/release-notes.md
 
@@ -283,9 +248,8 @@ jobs:
           }
           latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
           install_version="$(read_stable_version install-manifest.json appVersion)"
-          uploader_version="$(read_stable_version uploader/latest.json version)"
           runtime_version="$(read_stable_version latest-v2.json version)"
-          node --input-type=module - "$RELEASE_TAG" "$latest" "$install_version" "$uploader_version" "$runtime_version" <<'NODE'
+          node --input-type=module - "$RELEASE_TAG" "$latest" "$install_version" "$runtime_version" <<'NODE'
           import { compareSemver } from './scripts/check-desktop-release-ready.mjs';
           const [tag, ...currents] = process.argv.slice(2);
           for (const current of currents) {
@@ -299,7 +263,7 @@ jobs:
         run: |
           version="${RELEASE_TAG#v}"
           mkdir -p "$RUNNER_TEMP/r2" "$RUNNER_TEMP/gh"
-          for name in "DAK-Studio-Setup-${version}.exe" "RivalHub-Demo-Uploader-Setup-${version}.exe" install-manifest.json uploader-manifest.json uploader-manifest.json.sig latest-v2.json; do
+          for name in "DAK-Studio-Setup-${version}.exe" install-manifest.json latest-v2.json; do
             curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/$RELEASE_TAG/$name" -o "$RUNNER_TEMP/r2/$name"
             curl -fsSL --retry 5 --retry-all-errors \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$name" -o "$RUNNER_TEMP/gh/$name"
@@ -311,7 +275,6 @@ jobs:
           const [dir, version] = process.argv.slice(2);
           for (const [file, field] of Object.entries({
             'install-manifest.json': 'appVersion',
-            'uploader-manifest.json': 'version',
             'latest-v2.json': 'version',
           })) {
             const actual = JSON.parse(readFileSync(join(dir, file), 'utf8'))[field];
@@ -338,8 +301,6 @@ jobs:
           }
 
           publish_manifest "$RUNNER_TEMP/r2/install-manifest.json" install-manifest.json
-          publish_manifest "$RUNNER_TEMP/r2/uploader-manifest.json" uploader/latest.json
-          publish_manifest "$RUNNER_TEMP/r2/uploader-manifest.json.sig" uploader/latest.json.sig "text/plain; charset=utf-8"
           publish_manifest "$RUNNER_TEMP/r2/latest-v2.json" latest-v2.json
 
       - name: Promote release to GitHub latest

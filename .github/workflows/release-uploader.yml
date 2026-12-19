@@ -1,0 +1,411 @@
+name: Release Uploader
+
+on:
+  push:
+    tags: ['uploader-v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '待发布或重试的 uploader-vX.Y.Z tag'
+        required: true
+        type: string
+      minimum_supported_version:
+        description: '可选：写入 manifest.minimumSupportedVersion（留空则默认对齐本次 version）'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uploader-stable-release
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  build:
+    name: Build Uploader (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+          - os: windows-latest
+    runs-on: ${{ matrix.os }}
+    env:
+      UPLOADER_TAG: ${{ inputs.tag || github.ref_name }}
+      UV_MANAGED_PYTHON: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.UPLOADER_TAG }}
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.15.2'
+          enable-cache: true
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Verify Uploader tag matches apps/rivalhub-uploader/package.json
+        shell: bash
+        run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          node --input-type=module - "$version" <<'NODE'
+          import { readFileSync } from 'node:fs';
+          const expected = process.argv[2];
+          if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(expected)) {
+            throw new Error(`Invalid uploader release version: ${expected}`);
+          }
+          const actual = JSON.parse(readFileSync('apps/rivalhub-uploader/package.json', 'utf8')).version;
+          if (actual !== expected) {
+            throw new Error(`apps/rivalhub-uploader/package.json version=${actual}, expected ${expected}`);
+          }
+          NODE
+
+      - name: Build standalone RivalHub Demo Uploader
+        shell: bash
+        env:
+          UPLOADER_BUILD_CHANNEL: stable
+        run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          UPLOADER_VERSION="$version" bash scripts/package-uploader.sh
+          mkdir -p dist
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            mv "python/dist/rivalhub-demo-uploader-${version}.dmg" dist/
+          else
+            mv "python/dist/rivalhub-demo-uploader-windows-${version}.zip" "python/dist/RivalHub-Demo-Uploader-Setup-${version}.exe" dist/
+          fi
+
+      - name: Verify frozen cryptography Ed25519 self-test
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = "$pwd/python/dist/rivalhub-demo-uploader/rivalhub-demo-uploader.exe"
+          $outFile = Join-Path $env:RUNNER_TEMP 'uploader-crypto-selftest.json'
+          $errFile = Join-Path $env:RUNNER_TEMP 'uploader-crypto-selftest.err'
+          $proc = Start-Process -FilePath $exe -ArgumentList '--self-check-crypto' -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+          $out = if ((Test-Path $outFile) -and (Get-Item $outFile).Length -gt 0) { (Get-Content $outFile -Raw).Trim() } else { '' }
+          $err = if ((Test-Path $errFile) -and (Get-Item $errFile).Length -gt 0) { (Get-Content $errFile -Raw).Trim() } else { '' }
+          if ($proc.ExitCode -ne 0 -or -not $out) { throw "Frozen Ed25519 self-test failed ($($proc.ExitCode)): $err $out" }
+          $result = $out | ConvertFrom-Json
+          if (-not $result.ok -or $result.algorithm -ne 'Ed25519') { throw "Unexpected crypto self-test output: $out" }
+
+      - name: Verify frozen Uploader cs2df
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            frozen="python/dist/RivalHub Demo Uploader.app/Contents/Frameworks/bin/cs2df"
+          else
+            frozen="python/dist/rivalhub-demo-uploader/_internal/bin/cs2df.exe"
+          fi
+          node --input-type=module - "$frozen" <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { CS2DF_EXACT_VERSION } from './scripts/fetch-cs2df-bin.mjs';
+          const frozen = process.argv[2];
+          const out = execFileSync(frozen, ['--version'], { encoding: 'utf8' }).trim();
+          if (out !== `cs2df ${CS2DF_EXACT_VERSION}`) {
+            throw new Error(`Frozen cs2df mismatch at ${frozen}: expected cs2df ${CS2DF_EXACT_VERSION}, got: ${out}`);
+          }
+          NODE
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: uploader-${{ matrix.os }}
+          compression-level: 0
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish Uploader release
+    needs: build
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    permissions:
+      contents: write
+    env:
+      UPLOADER_TAG: ${{ inputs.tag || github.ref_name }}
+      MIN_SUPPORTED_VERSION: ${{ inputs.minimum_supported_version || '' }}
+      R2_PUBLIC_BASE: https://dakupdate.starfie1d.top
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.UPLOADER_TAG }}
+
+      - name: Preflight Uploader release and monotonic version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          current="$(aws s3 cp "s3://${R2_BUCKET}/releases/uploader/latest.json" - --endpoint-url "$R2_ENDPOINT" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).version)))')"
+          node --input-type=module - "$version" "$current" <<'NODE'
+          import { compareSemver } from './scripts/check-desktop-release-ready.mjs';
+          const [next, current] = process.argv.slice(2);
+          if (compareSemver(next, current) <= 0) {
+            throw new Error(`拒绝发布非递增版本：${next} 未高于当前 Uploader 正式版 ${current}`);
+          }
+          NODE
+
+          status="$(gh api -i "repos/$GITHUB_REPOSITORY/releases/tags/$UPLOADER_TAG" 2>/dev/null | head -n1 | awk '{print $2}')"
+          case "$status" in
+            404) ;;
+            200)
+              if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$UPLOADER_TAG" --jq .draft)" != true ]]; then
+                echo "::error::Release $UPLOADER_TAG 已存在且非 draft，拒绝覆写历史正式版本制品（失败推广请重跑原 run 的失败 job）"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::无法确认 Release $UPLOADER_TAG 是否已存在（HTTP ${status:-unknown}）"
+              exit 1
+              ;;
+          esac
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: uploader-*
+          merge-multiple: true
+          path: dist
+
+      - name: Generate Uploader manifest
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const { UPLOADER_TAG: tag, GITHUB_REPOSITORY: repo, R2_PUBLIC_BASE: r2, MIN_SUPPORTED_VERSION: minVer } = process.env;
+          const version = tag.replace(/^uploader-v/, '');
+          const semverRe = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+          if (!semverRe.test(version)) throw new Error(`Invalid uploader version: ${version}`);
+          if (minVer && !semverRe.test(minVer)) throw new Error(`Invalid minimum_supported_version: ${minVer}`);
+          if (minVer) {
+            const cmp = (a, b) => {
+              const pa = a.split('.').map(Number);
+              const pb = b.split('.').map(Number);
+              for (let i = 0; i < 3; i += 1) {
+                if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+              }
+              return 0;
+            };
+            if (cmp(minVer, version) > 0) {
+              throw new Error(`minimum_supported_version (${minVer}) must not exceed release version (${version})`);
+            }
+          }
+
+          function asset(name) {
+            const bytes = fs.readFileSync(`dist/${name}`);
+            const github = `https://github.com/${repo}/releases/download/${tag}/${name}`;
+            return {
+              name,
+              size: bytes.length,
+              sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+              urls: [
+                `${r2}/releases/${tag}/${name}`,
+                github,
+                `https://ghfast.top/${github}`,
+                `https://gh-proxy.com/${github}`,
+                `https://ghproxy.net/${github}`,
+              ],
+            };
+          }
+
+          const manifest = {
+            schemaVersion: 'cs2-demo-analysis-kit/uploader-distribution-1',
+            version,
+            ...(minVer ? { minimumSupportedVersion: minVer } : {}),
+            publishedAt: new Date().toISOString(),
+            assets: {
+              windows: asset(`rivalhub-demo-uploader-windows-${version}.zip`),
+              windowsInstaller: asset(`RivalHub-Demo-Uploader-Setup-${version}.exe`),
+              macos: asset(`rivalhub-demo-uploader-${version}.dmg`),
+            },
+          };
+          fs.writeFileSync('dist/uploader-manifest.json', JSON.stringify(manifest, null, 2) + '\n');
+          NODE
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.15.2'
+          enable-cache: true
+
+      - name: Sign Uploader manifest (Ed25519)
+        env:
+          UPLOADER_UPDATE_SIGNING_KEY: ${{ secrets.UPLOADER_UPDATE_SIGNING_KEY }}
+        run: |
+          client_pubkey="$(uv run --project python --frozen python -c 'from cs2dak.uploader_update import UPLOADER_MANIFEST_PUBLIC_KEY; print(UPLOADER_MANIFEST_PUBLIC_KEY)')"
+          uv run --project python --frozen python scripts/sign-update-manifest.py \
+            dist/uploader-manifest.json dist/uploader-manifest.json.sig \
+            --verify-public-key "$client_pubkey"
+
+      - name: Upload and verify versioned R2 assets
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          prefix="s3://${R2_BUCKET}/releases/${UPLOADER_TAG}"
+          uploader_zip="rivalhub-demo-uploader-windows-${version}.zip"
+          uploader_dmg="rivalhub-demo-uploader-${version}.dmg"
+          uploader_setup="RivalHub-Demo-Uploader-Setup-${version}.exe"
+
+          for name in "$uploader_zip" "$uploader_dmg" "$uploader_setup" uploader-manifest.json uploader-manifest.json.sig; do
+            cache="public, max-age=31536000, immutable"
+            disposition=()
+            case "$name" in
+              *.zip) type=application/zip ;;
+              *.dmg) type=application/x-apple-diskimage ;;
+              *.exe) type=application/vnd.microsoft.portable-executable ;;
+              *.json) type=application/json ;;
+              *.sig) type="text/plain; charset=utf-8" ;;
+            esac
+            case "$name" in
+              "$uploader_zip"|"$uploader_dmg") disposition=(--content-disposition "attachment; filename=$name") ;;
+            esac
+            aws s3 cp "dist/$name" "$prefix/$name" --endpoint-url "$R2_ENDPOINT" \
+              --content-type "$type" --cache-control "$cache" "${disposition[@]}"
+          done
+
+          for name in "$uploader_zip" "$uploader_dmg" "$uploader_setup" uploader-manifest.json uploader-manifest.json.sig; do
+            aws s3 cp "$prefix/$name" "$RUNNER_TEMP/r2-asset" --endpoint-url "$R2_ENDPOINT"
+            cmp "dist/$name" "$RUNNER_TEMP/r2-asset"
+          done
+
+      - name: Prepare Uploader release notes
+        run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          cat > "$RUNNER_TEMP/release-notes.md" <<NOTES
+          ### RivalHub Demo Uploader ${version}
+
+          - Windows 安装版（推荐，支持签名自动更新）：\`RivalHub-Demo-Uploader-Setup-${version}.exe\`
+          - Windows 便携版：\`rivalhub-demo-uploader-windows-${version}.zip\`
+          - macOS：\`rivalhub-demo-uploader-${version}.dmg\`
+          NOTES
+
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          tag_name: ${{ env.UPLOADER_TAG }}
+          make_latest: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.exe
+            dist/uploader-manifest.json
+            dist/uploader-manifest.json.sig
+          body_path: ${{ runner.temp }}/release-notes.md
+
+  promote:
+    name: Promote Uploader stable manifest
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      UPLOADER_TAG: ${{ inputs.tag || github.ref_name }}
+      R2_PUBLIC_BASE: https://dakupdate.starfie1d.top
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.UPLOADER_TAG }}
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.15.2'
+          enable-cache: true
+
+      - name: Verify monotonic promotion
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          current="$(aws s3 cp "s3://${R2_BUCKET}/releases/uploader/latest.json" - --endpoint-url "$R2_ENDPOINT" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).version)))')"
+          node --input-type=module - "$version" "$current" <<'NODE'
+          import { compareSemver } from './scripts/check-desktop-release-ready.mjs';
+          const [next, current] = process.argv.slice(2);
+          if (compareSemver(next, current) < 0) {
+            throw new Error(`拒绝降级推广：${next} 低于当前 Uploader 正式版 ${current}`);
+          }
+          NODE
+
+      - name: Verify public versioned assets
+        run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          mkdir -p "$RUNNER_TEMP/r2" "$RUNNER_TEMP/gh"
+          for name in "RivalHub-Demo-Uploader-Setup-${version}.exe" uploader-manifest.json uploader-manifest.json.sig; do
+            curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/$UPLOADER_TAG/$name" -o "$RUNNER_TEMP/r2/$name"
+            curl -fsSL --retry 5 --retry-all-errors \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$UPLOADER_TAG/$name" -o "$RUNNER_TEMP/gh/$name"
+            cmp "$RUNNER_TEMP/r2/$name" "$RUNNER_TEMP/gh/$name"
+          done
+
+      - name: Publish uploader/latest.json and verify paired CDN readback
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          publish_manifest() {
+            local source="$1" destination="s3://${R2_BUCKET}/releases/$2" content_type="${3:-application/json}"
+            aws s3 cp "$source" "$destination" --endpoint-url "$R2_ENDPOINT" \
+              --content-type "$content_type" --cache-control "public, max-age=300"
+            aws s3 cp "$destination" "$RUNNER_TEMP/published-manifest" --endpoint-url "$R2_ENDPOINT"
+            cmp "$source" "$RUNNER_TEMP/published-manifest"
+          }
+
+          publish_manifest "$RUNNER_TEMP/r2/uploader-manifest.json" uploader/latest.json
+          publish_manifest "$RUNNER_TEMP/r2/uploader-manifest.json.sig" uploader/latest.json.sig "text/plain; charset=utf-8"
+
+          # Verify the exact un-query-stringed live CDN pair clients actually consume (version + Ed25519 signature).
+          curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/uploader/latest.json" -o "$RUNNER_TEMP/cdn-latest.json"
+          curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/uploader/latest.json.sig" -o "$RUNNER_TEMP/cdn-latest.json.sig"
+          uv run --project python --frozen python - "$RUNNER_TEMP/cdn-latest.json" "$RUNNER_TEMP/cdn-latest.json.sig" "$version" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+          from cs2dak.update_verify import verify_detached_signature
+          from cs2dak.uploader_update import UPLOADER_MANIFEST_PUBLIC_KEY
+
+          manifest_bytes = Path(sys.argv[1]).read_bytes()
+          sig_bytes = Path(sys.argv[2]).read_bytes()
+          expected = sys.argv[3]
+          verify_detached_signature(manifest_bytes, sig_bytes, UPLOADER_MANIFEST_PUBLIC_KEY)
+          actual = json.loads(manifest_bytes)["version"]
+          if actual != expected:
+              raise SystemExit(f"CDN uploader/latest.json version={actual}, expected {expected}")
+          print(f"Verified live CDN pair for Uploader {actual}")
+          PY
