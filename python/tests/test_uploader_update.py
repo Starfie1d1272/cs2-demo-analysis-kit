@@ -696,3 +696,54 @@ def test_independent_uploader_tag_urls_and_version_source():
         ).read_text(encoding="utf-8")
     )["version"]
     assert read_uploader_version() == expected
+
+
+def test_loop_guarded_cached_version_still_discovers_newer_hotfix(tmp_path: Path, monkeypatch):
+    from cs2dak.uploader_update import OFFICIAL_RELEASE_PAGE
+
+    assert "q=uploader-v" in OFFICIAL_RELEASE_PAGE
+    private, public_b64 = _keypair()
+    old_bytes = b"installer-101"
+    old_manifest = _manifest_bytes(
+        "1.0.1", size=len(old_bytes), sha256=hashlib.sha256(old_bytes).hexdigest()
+    )
+    old_sig = _sign(private, old_manifest)
+    hotfix_bytes = b"installer-102"
+    hotfix_manifest = _manifest_bytes(
+        "1.0.2", size=len(hotfix_bytes), sha256=hashlib.sha256(hotfix_bytes).hexdigest()
+    )
+    hotfix_sig = _sign(private, hotfix_manifest)
+    from cs2dak.updater import updates_dir
+
+    userdata = tmp_path / "userdata"
+    updates = userdata / "updates"
+    updates.mkdir(parents=True)
+    cache_dir = updates_dir(updates)
+    (cache_dir / "RivalHub-Demo-Uploader-Setup-1.0.1.exe").write_bytes(old_bytes)
+    (updates / "staged-manifest.json").write_bytes(old_manifest)
+    (updates / "staged-manifest.json.sig").write_bytes(old_sig)
+    (updates / "last-attempt.json").write_text(
+        json.dumps({"version": "1.0.1", "status": "failed"}), encoding="utf-8"
+    )
+    manifest_url = "https://dakupdate.starfie1d.top/releases/uploader/latest.json"
+    coord = UploaderUpdateCoordinator(
+        userdata,
+        current_version="1.0.0",
+        public_key_b64=public_b64,
+        manifest_pairs=[(manifest_url, manifest_url + ".sig")],
+        install_detector=lambda: ManagedInstallInfo(
+            managed=True,
+            reason="inno_managed",
+            install_dir=tmp_path / "app",
+            installed_version="1.0.0",
+        ),
+        opener=lambda req, timeout: _FakeResponse(
+            hotfix_sig if req.full_url.endswith(".sig") else hotfix_manifest
+        ),
+        platform="win32",
+    )
+    state = coord.check()
+    assert state["status"] == "available"
+    assert state["targetVersion"] == "1.0.2"
+    assert not (updates / "staged-manifest.json").exists()
+    assert not (cache_dir / "RivalHub-Demo-Uploader-Setup-1.0.1.exe").exists()

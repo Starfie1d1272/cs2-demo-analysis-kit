@@ -34,7 +34,9 @@ from cs2dak.updater import UpdateError, download_with_fallback, sha256_file, upd
 PRODUCT_ID = "rivalhub-demo-uploader"
 APP_ID = "{7647899F-A612-4C70-9B49-B7D289609F32}"
 UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_ID}_is1"
-OFFICIAL_RELEASE_PAGE = "https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/latest"
+OFFICIAL_RELEASE_PAGE = (
+    "https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases?q=uploader-v"
+)
 
 CHECK_BUDGET_S = 5.0
 USER_AGENT = "RivalHub-Demo-Uploader-Updater"
@@ -441,26 +443,22 @@ class UploaderUpdateCoordinator:
         if staged is not None:
             asset, path = staged
             if not ignore_loop_guard and self._is_loop_guarded(asset.version):
+                # Do not get stuck on a failed older version: drop the stale cache
+                # and continue checking online so a newer hotfix release can be found.
+                self._clear_staged_cache(path)
+            else:
+                self._asset = asset
+                self._installer_path = path
                 return self._set_state(
-                    status="failed",
+                    status="ready",
                     targetVersion=asset.version,
-                    errorCode="loop_guard",
-                    message=f"上次尝试自动安装 {asset.version} 未完成；为避免循环重启，已暂停自动安装，可点击重试或手动下载。",
-                    canRetry=True,
+                    downloadedBytes=asset.size,
+                    totalBytes=asset.size,
+                    errorCode="",
+                    message=f"更新 {asset.version} 已验证就绪，等待空闲后自动安装…",
+                    canRetry=False,
                     canCancel=False,
                 )
-            self._asset = asset
-            self._installer_path = path
-            return self._set_state(
-                status="ready",
-                targetVersion=asset.version,
-                downloadedBytes=asset.size,
-                totalBytes=asset.size,
-                errorCode="",
-                message=f"更新 {asset.version} 已验证就绪，等待空闲后自动安装…",
-                canRetry=False,
-                canCancel=False,
-            )
 
         deadline = time.monotonic() + self._check_budget_s
         try:
@@ -747,7 +745,8 @@ class UploaderUpdateCoordinator:
     ) -> None:
         """Run check/download/apply asynchronously on a single serialized generation."""
         with self._lock:
-            if self._worker is not None and self._worker.is_alive():
+            prev_worker = self._worker
+            if prev_worker is not None and prev_worker.is_alive():
                 if not force:
                     return
                 self._cancel_event.set()
@@ -755,15 +754,33 @@ class UploaderUpdateCoordinator:
                 self._session_cancelled = False
                 self._cancel_event = threading.Event()
                 self._op_seq += 1
+                if self._state.get("status") not in {"draining", "installing"}:
+                    self._state.update(
+                        status="checking",
+                        errorCode="",
+                        message="正在检查更新…",
+                        canRetry=False,
+                        canCancel=False,
+                    )
             elif self._session_cancelled:
                 return
             op_seq = self._op_seq
             cancel_event = self._cancel_event
 
             def work() -> None:
+                if prev_worker is not None and prev_worker is not threading.current_thread():
+                    prev_worker.join(timeout=2.0)
+                if not self._is_op_current(op_seq, cancel_event):
+                    return
                 try:
                     state = self.snapshot()
-                    if force or state["status"] in {"idle", "failed", "cancelled", "up_to_date"}:
+                    if force or state["status"] in {
+                        "idle",
+                        "checking",
+                        "failed",
+                        "cancelled",
+                        "up_to_date",
+                    }:
                         state = self.check(
                             ignore_loop_guard=ignore_loop_guard,
                             op_seq=op_seq,

@@ -117,12 +117,18 @@ bash scripts/package.sh 0.2.0
 open "python/dist/DAK Studio.app"
 ```
 
-RivalHub Demo Uploader 与 Studio 一起构建并附在 GitHub Release，同时镜像到 R2。它不进入
-Studio 的自动更新包：macOS 使用 `rivalhub-demo-uploader-X.Y.Z.dmg`，Windows 推荐 `RivalHub-Demo-Uploader-Setup-X.Y.Z.exe`，完整 ZIP
-`rivalhub-demo-uploader-windows-X.Y.Z.zip` 保留兜底。公开下载入口读取
-`https://dakupdate.starfie1d.top/releases/uploader/latest.json`，manifest 提供当前版本、
-size、SHA-256 以及 R2 → GitHub Release → ghproxy 下载顺序；版本化快照保存在
-`releases/vX.Y.Z/uploader-manifest.json`。独立本地打包命令为 `bash scripts/package-uploader.sh`。
+RivalHub Demo Uploader 已拆分为独立发版（`.github/workflows/release-uploader.yml`，tag 为
+`uploader-vX.Y.Z`，唯一版本源为 `apps/rivalhub-uploader/package.json`），不再随 Studio 的
+`vX.Y.Z` tag 一起发布或覆盖 `uploader/latest.json`。macOS 使用
+`rivalhub-demo-uploader-X.Y.Z.dmg`，Windows 推荐 `RivalHub-Demo-Uploader-Setup-X.Y.Z.exe`，完整
+ZIP `rivalhub-demo-uploader-windows-X.Y.Z.zip` 保留兜底。公开更新入口读取
+`https://dakupdate.starfie1d.top/releases/uploader/latest.json` 与同名 Ed25519 `.sig`；
+manifest 提供当前版本、可选 `minimumSupportedVersion`（必须 `<= version`）、size、SHA-256 以及
+R2 → GitHub Release → ghproxy 下载顺序；版本化快照保存在
+`releases/uploader-vX.Y.Z/uploader-manifest.json`。GitHub Release 标记 `make_latest: false`，
+不抢占 Studio 的 `releases/latest`；若发布已完成但 `promote` 失败，请在原 GitHub Actions run
+中直接重跑失败 job，不要用 `workflow_dispatch` 覆盖已公开的 Release。独立本地打包命令为
+`bash scripts/package-uploader.sh`。
 
 GitHub Release 正文以仓库维护的 `CHANGELOG.md` 版本段为唯一变更摘要，不再叠加
 GitHub 自动生成的跨 tag `What's Changed`，避免历史 tag 范围与桌面 release 边界不一致。

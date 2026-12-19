@@ -143,16 +143,34 @@ jobs:
         with:
           ref: refs/tags/${{ env.UPLOADER_TAG }}
 
-      - name: Preflight Uploader release
+      - name: Preflight Uploader release and monotonic version
         env:
           GH_TOKEN: ${{ github.token }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: |
+          version="${UPLOADER_TAG#uploader-v}"
+          current="$(aws s3 cp "s3://${R2_BUCKET}/releases/uploader/latest.json" - --endpoint-url "$R2_ENDPOINT" \
+            | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).version)))')"
+          node --input-type=module - "$version" "$current" <<'NODE'
+          import { compareSemver } from './scripts/check-desktop-release-ready.mjs';
+          const [next, current] = process.argv.slice(2);
+          if (compareSemver(next, current) <= 0) {
+            throw new Error(`拒绝发布非递增版本：${next} 未高于当前 Uploader 正式版 ${current}`);
+          }
+          NODE
+
           status="$(gh api -i "repos/$GITHUB_REPOSITORY/releases/tags/$UPLOADER_TAG" 2>/dev/null | head -n1 | awk '{print $2}')"
           case "$status" in
             404) ;;
             200)
               if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$UPLOADER_TAG" --jq .draft)" != true ]]; then
-                echo "::error::Release $UPLOADER_TAG 已存在且非 draft，拒绝覆写历史正式版本制品"
+                echo "::error::Release $UPLOADER_TAG 已存在且非 draft，拒绝覆写历史正式版本制品（失败推广请重跑原 run 的失败 job）"
                 exit 1
               fi
               ;;
@@ -178,6 +196,19 @@ jobs:
           const semverRe = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
           if (!semverRe.test(version)) throw new Error(`Invalid uploader version: ${version}`);
           if (minVer && !semverRe.test(minVer)) throw new Error(`Invalid minimum_supported_version: ${minVer}`);
+          if (minVer) {
+            const cmp = (a, b) => {
+              const pa = a.split('.').map(Number);
+              const pb = b.split('.').map(Number);
+              for (let i = 0; i < 3; i += 1) {
+                if (pa[i] !== pb[i]) return pa[i] < pb[i] ? -1 : 1;
+              }
+              return 0;
+            };
+            if (cmp(minVer, version) > 0) {
+              throw new Error(`minimum_supported_version (${minVer}) must not exceed release version (${version})`);
+            }
+          }
 
           function asset(name) {
             const bytes = fs.readFileSync(`dist/${name}`);
@@ -359,9 +390,9 @@ jobs:
           publish_manifest "$RUNNER_TEMP/r2/uploader-manifest.json" uploader/latest.json
           publish_manifest "$RUNNER_TEMP/r2/uploader-manifest.json.sig" uploader/latest.json.sig "text/plain; charset=utf-8"
 
-          # Verify the live CDN pair clients actually consume (version + Ed25519 signature).
-          curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/uploader/latest.json?t=$(date +%s)" -o "$RUNNER_TEMP/cdn-latest.json"
-          curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/uploader/latest.json.sig?t=$(date +%s)" -o "$RUNNER_TEMP/cdn-latest.json.sig"
+          # Verify the exact un-query-stringed live CDN pair clients actually consume (version + Ed25519 signature).
+          curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/uploader/latest.json" -o "$RUNNER_TEMP/cdn-latest.json"
+          curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/uploader/latest.json.sig" -o "$RUNNER_TEMP/cdn-latest.json.sig"
           uv run --project python --frozen python - "$RUNNER_TEMP/cdn-latest.json" "$RUNNER_TEMP/cdn-latest.json.sig" "$version" <<'PY'
           import json
           import sys

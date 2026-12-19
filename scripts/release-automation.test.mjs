@@ -159,13 +159,22 @@ test("promote reads every R2 stable entry point directly before promoting", () =
 
 test("uploader release workflow is decoupled and verifies signed live CDN pair", () => {
   const workflow = readFileSync(join(repoRoot, ".github", "workflows", "release-uploader.yml"), "utf8");
+  const windowsCi = readFileSync(join(repoRoot, ".github", "workflows", "uploader-windows.yml"), "utf8");
   assert.match(workflow, /tags: \['uploader-v\*'\]/);
   assert.match(workflow, /environment: desktop-release/);
   assert.match(workflow, /make_latest: false/);
   assert.match(workflow, /--verify-public-key "\$client_pubkey"/);
+  assert.match(workflow, /minimum_supported_version.*must not exceed release version/);
+  assert.ok(
+    workflow.indexOf("Preflight Uploader release and monotonic version") <
+      workflow.indexOf("Upload and verify versioned R2 assets"),
+    "monotonicity check must run before uploading public R2 assets",
+  );
   assert.match(workflow, /verify_detached_signature\(manifest_bytes, sig_bytes, UPLOADER_MANIFEST_PUBLIC_KEY\)/);
-  assert.match(workflow, /releases\/uploader\/latest\.json\?t=/);
-  assert.match(workflow, /releases\/uploader\/latest\.json\.sig\?t=/);
+  assert.match(workflow, /\$R2_PUBLIC_BASE\/releases\/uploader\/latest\.json"/);
+  assert.match(workflow, /\$R2_PUBLIC_BASE\/releases\/uploader\/latest\.json\.sig"/);
+  assert.ok(!workflow.includes("latest.json?t="), "CDN readback must verify the un-query-stringed URL");
+  assert.match(windowsCi, /apps\/rivalhub-uploader\/package\.json/);
 });
 
 test("frozen cs2df checks target the PyInstaller 6 layout", () => {
