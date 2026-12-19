@@ -675,3 +675,24 @@ def test_sign_script_rejects_empty_verify_public_key(tmp_path: Path):
     )
     assert proc.returncode != 0
     assert not out.exists()
+
+
+def test_independent_uploader_tag_urls_and_version_source():
+    from cs2dak.update_verify import _is_versioned_release_url
+    from cs2dak.uploader_update import read_uploader_version
+
+    name = "RivalHub-Demo-Uploader-Setup-1.0.0.exe"
+    assert _is_versioned_release_url(
+        f"https://dakupdate.starfie1d.top/releases/uploader-v1.0.0/{name}", "1.0.0", name
+    )
+    assert _is_versioned_release_url(
+        f"https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/download/uploader-v1.0.0/{name}",
+        "1.0.0",
+        name,
+    )
+    expected = json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "apps" / "rivalhub-uploader" / "package.json"
+        ).read_text(encoding="utf-8")
+    )["version"]
+    assert read_uploader_version() == expected

@@ -137,7 +137,7 @@ test("stable promotion lock is held only by release.yml and latest is promoted l
   assert.match(release.slice(promoteJob), /needs: release/);
   assert.ok(publishManifests > promoteJob, "stable manifests are published by the promote job");
   assert.ok(promoteLatest > publishManifests, "GitHub latest is promoted after stable manifests are published");
-  assert.match(release, /uploader-manifest\.json/);
+  assert.ok(!release.includes("uploader-manifest.json"), "Studio release.yml must not overwrite Uploader manifests");
 });
 
 test("promote reads every R2 stable entry point directly before promoting", () => {
@@ -150,23 +150,38 @@ test("promote reads every R2 stable entry point directly before promoting", () =
   assert.match(monotonic, /aws s3 cp "s3:\/\/\$\{R2_BUCKET\}\/releases\/\$1" - --endpoint-url "\$R2_ENDPOINT"/);
   for (const entry of [
     "read_stable_version install-manifest.json appVersion",
-    "read_stable_version uploader/latest.json version",
     "read_stable_version latest-v2.json version",
   ]) {
     assert.ok(monotonic.includes(entry), `promote must read R2 stable ${entry}`);
   }
-  assert.match(monotonic, /"\$latest" "\$install_version" "\$uploader_version" "\$runtime_version"/);
+  assert.match(monotonic, /"\$latest" "\$install_version" "\$runtime_version"/);
+});
+
+test("uploader release workflow is decoupled and verifies signed live CDN pair", () => {
+  const workflow = readFileSync(join(repoRoot, ".github", "workflows", "release-uploader.yml"), "utf8");
+  assert.match(workflow, /tags: \['uploader-v\*'\]/);
+  assert.match(workflow, /environment: desktop-release/);
+  assert.match(workflow, /make_latest: false/);
+  assert.match(workflow, /--verify-public-key "\$client_pubkey"/);
+  assert.match(workflow, /verify_detached_signature\(manifest_bytes, sig_bytes, UPLOADER_MANIFEST_PUBLIC_KEY\)/);
+  assert.match(workflow, /releases\/uploader\/latest\.json\?t=/);
+  assert.match(workflow, /releases\/uploader\/latest\.json\.sig\?t=/);
 });
 
 test("frozen cs2df checks target the PyInstaller 6 layout", () => {
   const build = readFileSync(join(repoRoot, ".github", "workflows", "_desktop-build.yml"), "utf8");
+  const uploaderRelease = readFileSync(join(repoRoot, ".github", "workflows", "release-uploader.yml"), "utf8");
   for (const frozen of [
     "DAK Studio.app/Contents/Frameworks/bin/cs2df",
     "dak-studio/_internal/bin/cs2df.exe",
+  ]) {
+    assert.ok(build.includes(frozen), `_desktop-build.yml must verify ${frozen}`);
+  }
+  for (const frozen of [
     "RivalHub Demo Uploader.app/Contents/Frameworks/bin/cs2df",
     "rivalhub-demo-uploader/_internal/bin/cs2df.exe",
   ]) {
-    assert.ok(build.includes(frozen), `_desktop-build.yml must verify ${frozen}`);
+    assert.ok(uploaderRelease.includes(frozen), `release-uploader.yml must verify ${frozen}`);
   }
   assert.ok(!build.includes("Contents/MacOS/bin/cs2df"), "macOS frozen path must not use the pre-PyInstaller 6 layout");
 });

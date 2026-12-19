@@ -27,6 +27,7 @@ export function planVersionSync(root, version) {
     const base = join(root, group);
     if (!existsSync(base)) continue;
     for (const name of readdirSync(base)) {
+      if (group === 'apps' && name === 'rivalhub-uploader') continue; // Released independently via uploader-v* tags.
       const rel = join(group, name, 'package.json');
       if (!existsSync(join(root, rel))) continue;
       const json = JSON.parse(readFileSync(join(root, rel), 'utf8'));

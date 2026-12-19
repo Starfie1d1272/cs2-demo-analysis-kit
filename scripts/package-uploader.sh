@@ -22,7 +22,8 @@ if target.exists():
     shutil.rmtree(target)
 shutil.copytree(source, target)
 PY
-VERSION="$(node -p "require('./package.json').version")"
+VERSION="${UPLOADER_VERSION:-$(node -p "require('./apps/rivalhub-uploader/package.json').version")}"
+BUILD_CHANNEL="${UPLOADER_BUILD_CHANNEL:-dev}"
 cd python
 uv sync --frozen --extra gui --extra build
 uv run --frozen python - <<'RUNTIME'
@@ -33,11 +34,12 @@ print(f"Uploader build runtime: Python {platform.python_version()}, {ssl.OPENSSL
 if sys.platform == "win32" and (ssl.OPENSSL_VERSION_INFO < (3, 5) or not ssl.HAS_TLSv1_3):
     raise SystemExit("Windows uploader requires OpenSSL 3.5+ and TLS 1.3")
 RUNTIME
-BUILD_CHANNEL="${UPLOADER_BUILD_CHANNEL:-dev}"
 CHANNEL_FILE="packaging/build-channel.txt"
+VERSION_FILE="packaging/uploader-version.txt"
 printf '%s\n' "$BUILD_CHANNEL" > "$CHANNEL_FILE"
+printf '%s\n' "$VERSION" > "$VERSION_FILE"
 uv run pyinstaller packaging/rivalhub-uploader.spec --noconfirm --clean --distpath dist
-rm -f "$CHANNEL_FILE"
+rm -f "$CHANNEL_FILE" "$VERSION_FILE"
 uv run python ../scripts/check-desktop-notices.py dist uploader
 if [[ "$OSTYPE" == darwin* ]]; then
   STAGE="$(mktemp -d -t rivalhub-uploader-dmg)"

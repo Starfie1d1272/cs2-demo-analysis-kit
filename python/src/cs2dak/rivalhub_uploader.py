@@ -23,7 +23,6 @@ from pathlib import Path
 
 import urllib3
 
-from cs2dak import __version__
 from cs2dak.credentials import (
     _macos_credential_delete,
     _macos_credential_get,
@@ -44,6 +43,7 @@ from cs2dak.diagnostics import (
 from cs2dak.uploader_transport import UploaderTransport
 from cs2dak.uploader_update import (
     OFFICIAL_RELEASE_PAGE,
+    UPLOADER_VERSION,
     UploaderUpdateCoordinator,
     acquire_single_instance_lock,
 )
@@ -112,7 +112,7 @@ class UploaderApi:
         self._connection_rollback = None
         self._updater = UploaderUpdateCoordinator(
             userdata,
-            current_version=__version__,
+            current_version=UPLOADER_VERSION,
             is_idle=self._is_idle,
             begin_drain=self._begin_drain,
             cancel_drain=self._cancel_drain,
@@ -295,7 +295,7 @@ class UploaderApi:
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
-            "X-Uploader-Version": __version__,
+            "X-Uploader-Version": UPLOADER_VERSION,
         }
         if key:
             headers["Idempotency-Key"] = key
@@ -349,7 +349,7 @@ class UploaderApi:
             "X-Archive-Sha256": hashlib.sha256(body).hexdigest(),
             "X-Schema-Version": schema_version,
             "X-Exporter-Version": exporter_version,
-            "X-Uploader-Version": __version__,
+            "X-Uploader-Version": UPLOADER_VERSION,
         }
         return self._request(f"/imports/{archive_import_id}/archive", "PUT", headers, body)
 

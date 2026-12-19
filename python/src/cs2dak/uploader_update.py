@@ -47,14 +47,32 @@ UPDATE_ID_PREFIX = "/DAK_UPDATE_ID="
 UPLOADER_MANIFEST_PUBLIC_KEY = "5mVTYMd5EKq1z5lys29WI7HcSHagzrTPtZhjdMSpLwA="
 RELEASE_CHANNEL = "stable"
 
+
+def read_uploader_version() -> str:
+    """Resolve the independent Uploader version without coupling to Studio tags."""
+    if getattr(sys, "frozen", False):
+        marker = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "uploader-version.txt"
+        if marker.is_file():
+            raw = marker.read_text(encoding="utf-8").strip()
+            if raw:
+                return raw
+    pkg = Path(__file__).resolve().parents[3] / "apps" / "rivalhub-uploader" / "package.json"
+    if pkg.is_file():
+        try:
+            raw = json.loads(pkg.read_text(encoding="utf-8")).get("version")
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+        except (OSError, ValueError):
+            pass
+    return __version__
+
+
+UPLOADER_VERSION = read_uploader_version()
+
 MANIFEST_PAIRS: tuple[tuple[str, str], ...] = (
     (
         "https://dakupdate.starfie1d.top/releases/uploader/latest.json",
         "https://dakupdate.starfie1d.top/releases/uploader/latest.json.sig",
-    ),
-    (
-        "https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/latest/download/uploader-manifest.json",
-        "https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/latest/download/uploader-manifest.json.sig",
     ),
 )
 
@@ -217,7 +235,7 @@ class UploaderUpdateCoordinator:
         self,
         userdata_dir: Path,
         *,
-        current_version: str = __version__,
+        current_version: str = UPLOADER_VERSION,
         public_key_b64: str = UPLOADER_MANIFEST_PUBLIC_KEY,
         manifest_pairs: Sequence[tuple[str, str]] = MANIFEST_PAIRS,
         is_idle: Callable[[], bool] = lambda: True,

@@ -136,7 +136,15 @@ def _is_versioned_release_url(url: str, version: str, name: str) -> bool:
     expected_suffix = f"/{name}"
     if not path.endswith(expected_suffix):
         return False
-    return f"/releases/v{version}/" in path or f"/releases/download/v{version}/" in path
+    return any(
+        marker in path
+        for marker in (
+            f"/releases/v{version}/",
+            f"/releases/download/v{version}/",
+            f"/releases/uploader-v{version}/",
+            f"/releases/download/uploader-v{version}/",
+        )
+    )
 
 
 def _fetch_bounded(
