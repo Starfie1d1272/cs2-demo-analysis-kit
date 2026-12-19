@@ -71,12 +71,58 @@ def read_uploader_version() -> str:
 
 UPLOADER_VERSION = read_uploader_version()
 
+GITHUB_RELEASES_API = (
+    "https://api.github.com/repos/Starfie1d1272/cs2-demo-analysis-kit/releases?per_page=10"
+)
+GITHUB_RELEASE_TAG_PREFIX = "uploader-v"
+
 MANIFEST_PAIRS: tuple[tuple[str, str], ...] = (
     (
         "https://dakupdate.starfie1d.top/releases/uploader/latest.json",
         "https://dakupdate.starfie1d.top/releases/uploader/latest.json.sig",
     ),
 )
+
+
+def resolve_github_uploader_manifest_pair(
+    *, timeout_s: float, user_agent: str = USER_AGENT, opener=None
+) -> tuple[str, str] | None:
+    """Resolve the newest formal uploader-v* GitHub Release manifest/sig pair."""
+    import urllib.request
+
+    if timeout_s <= 0:
+        return None
+    req = urllib.request.Request(
+        GITHUB_RELEASES_API,
+        headers={
+            "User-Agent": user_agent,
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    open_fn = opener if opener is not None else urllib.request.urlopen
+    try:
+        with open_fn(req, timeout=timeout_s) as resp:  # noqa: S310 - fixed HTTPS GitHub API endpoint
+            raw = resp.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            return None
+        releases = json.loads(raw)
+    except Exception:  # noqa: BLE001 - fallback discovery must never break check error handling
+        return None
+    if not isinstance(releases, list):
+        return None
+    for item in releases:
+        if not isinstance(item, dict) or item.get("draft") or item.get("prerelease"):
+            continue
+        tag = item.get("tag_name")
+        if not isinstance(tag, str) or not tag.startswith(GITHUB_RELEASE_TAG_PREFIX):
+            continue
+        version = tag[len(GITHUB_RELEASE_TAG_PREFIX) :]
+        if not is_stable_version(version):
+            continue
+        base = f"https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/download/{tag}"
+        return (f"{base}/uploader-manifest.json", f"{base}/uploader-manifest.json.sig")
+    return None
+
 
 log = logging.getLogger("rivalhub-uploader.update")
 
@@ -273,6 +319,7 @@ class UploaderUpdateCoordinator:
         self._lock = threading.Lock()
         self._cancel_event = threading.Event()
         self._worker: threading.Thread | None = None
+        self._pending_run: tuple[int, threading.Event, bool, bool] | None = None
         self._op_seq = 0
         self._session_cancelled = False
         self._ready_to_apply = False
@@ -462,13 +509,34 @@ class UploaderUpdateCoordinator:
 
         deadline = time.monotonic() + self._check_budget_s
         try:
-            manifest_bytes, sig_bytes, manifest_url = fetch_signed_manifest(
-                self._manifest_pairs,
-                self._public_key_b64,
-                deadline=deadline,
-                user_agent=USER_AGENT,
-                opener=self._opener,
-            )
+            try:
+                manifest_bytes, sig_bytes, manifest_url = fetch_signed_manifest(
+                    self._manifest_pairs,
+                    self._public_key_b64,
+                    deadline=deadline,
+                    user_agent=USER_AGENT,
+                    opener=self._opener,
+                )
+            except UpdateVerificationError:
+                remaining = deadline - time.monotonic()
+                fallback_pair = (
+                    resolve_github_uploader_manifest_pair(
+                        timeout_s=remaining,
+                        user_agent=USER_AGENT,
+                        opener=self._opener,
+                    )
+                    if remaining > 0.2 and self._manifest_pairs == MANIFEST_PAIRS
+                    else None
+                )
+                if fallback_pair is None:
+                    raise
+                manifest_bytes, sig_bytes, manifest_url = fetch_signed_manifest(
+                    (fallback_pair,),
+                    self._public_key_b64,
+                    deadline=deadline,
+                    user_agent=USER_AGENT,
+                    opener=self._opener,
+                )
             asset = parse_uploader_installer_manifest(
                 manifest_bytes,
                 current_version=self._current_version,
@@ -743,14 +811,13 @@ class UploaderUpdateCoordinator:
     def start_background_flow(
         self, *, ignore_loop_guard: bool = False, force: bool = False
     ) -> None:
-        """Run check/download/apply asynchronously on a single serialized generation."""
+        """Run check/download/apply on at most one worker thread at a time."""
         with self._lock:
-            prev_worker = self._worker
-            if prev_worker is not None and prev_worker.is_alive():
-                if not force:
-                    return
-                self._cancel_event.set()
+            worker_alive = self._worker is not None and self._worker.is_alive()
+            if worker_alive and not force:
+                return
             if force:
+                self._cancel_event.set()
                 self._session_cancelled = False
                 self._cancel_event = threading.Event()
                 self._op_seq += 1
@@ -764,49 +831,60 @@ class UploaderUpdateCoordinator:
                     )
             elif self._session_cancelled:
                 return
-            op_seq = self._op_seq
-            cancel_event = self._cancel_event
+            job = (self._op_seq, self._cancel_event, ignore_loop_guard, force)
+            if worker_alive:
+                self._pending_run = job
+                return
+            self._pending_run = None
 
-            def work() -> None:
-                if prev_worker is not None and prev_worker is not threading.current_thread():
-                    prev_worker.join(timeout=2.0)
-                if not self._is_op_current(op_seq, cancel_event):
-                    return
-                try:
-                    state = self.snapshot()
-                    if force or state["status"] in {
-                        "idle",
-                        "checking",
-                        "failed",
-                        "cancelled",
-                        "up_to_date",
-                    }:
-                        state = self.check(
-                            ignore_loop_guard=ignore_loop_guard,
-                            op_seq=op_seq,
-                            cancel_event=cancel_event,
-                        )
-                    if not self._is_op_current(op_seq, cancel_event):
-                        return
-                    if state["status"] == "available":
-                        state = self.download_and_prepare(op_seq=op_seq, cancel_event=cancel_event)
-                    if not self._is_op_current(op_seq, cancel_event):
-                        return
-                    if state["status"] == "ready":
-                        self.try_apply_if_idle()
-                except Exception as exc:  # noqa: BLE001 - isolate background update errors
-                    if not self._is_op_current(op_seq, cancel_event):
-                        return
-                    log_failure(log, exc, "update.background")
-                    self._set_state(
-                        status="failed",
-                        errorCode="install_failed",
-                        message="自动更新发生异常，可继续使用当前版本或稍后重试。",
-                        canRetry=True,
-                        canCancel=False,
-                    )
+            def work(initial_job: tuple[int, threading.Event, bool, bool]) -> None:
+                current_job: tuple[int, threading.Event, bool, bool] | None = initial_job
+                while current_job is not None:
+                    op_seq, cancel_event, run_ignore_guard, run_force = current_job
+                    try:
+                        state = self.snapshot()
+                        if self._is_op_current(op_seq, cancel_event):
+                            if run_force or state["status"] in {
+                                "idle",
+                                "checking",
+                                "failed",
+                                "cancelled",
+                                "up_to_date",
+                            }:
+                                state = self.check(
+                                    ignore_loop_guard=run_ignore_guard,
+                                    op_seq=op_seq,
+                                    cancel_event=cancel_event,
+                                )
+                        if self._is_op_current(op_seq, cancel_event):
+                            if state["status"] == "available":
+                                state = self.download_and_prepare(
+                                    op_seq=op_seq, cancel_event=cancel_event
+                                )
+                        if self._is_op_current(op_seq, cancel_event):
+                            if state["status"] == "ready":
+                                self.try_apply_if_idle()
+                    except Exception as exc:  # noqa: BLE001 - isolate background update errors
+                        if self._is_op_current(op_seq, cancel_event):
+                            log_failure(log, exc, "update.background")
+                            self._set_state(
+                                status="failed",
+                                errorCode="install_failed",
+                                message="自动更新发生异常，可继续使用当前版本或稍后重试。",
+                                canRetry=True,
+                                canCancel=False,
+                            )
+                    with self._lock:
+                        if self._pending_run is not None:
+                            current_job = self._pending_run
+                            self._pending_run = None
+                        else:
+                            self._worker = None
+                            current_job = None
 
-            self._worker = threading.Thread(target=work, daemon=True, name="uploader-updater")
+            self._worker = threading.Thread(
+                target=work, args=(job,), daemon=True, name="uploader-updater"
+            )
             self._worker.start()
 
     def request_check(self) -> dict:
