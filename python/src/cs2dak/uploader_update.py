@@ -754,9 +754,7 @@ class UploaderUpdateCoordinator:
                     if not self._is_op_current(op_seq, cancel_event):
                         return
                     if state["status"] == "available":
-                        state = self.download_and_prepare(
-                            op_seq=op_seq, cancel_event=cancel_event
-                        )
+                        state = self.download_and_prepare(op_seq=op_seq, cancel_event=cancel_event)
                     if not self._is_op_current(op_seq, cancel_event):
                         return
                     if state["status"] == "ready":

@@ -204,9 +204,7 @@ def test_fetch_signed_manifest_shared_deadline_stops_fallback():
 def test_parse_manifest_enforces_version_platform_and_url_binding():
     # Up to date
     assert (
-        parse_uploader_installer_manifest(
-            _manifest_bytes("0.8.14"), current_version="0.8.14"
-        )
+        parse_uploader_installer_manifest(_manifest_bytes("0.8.14"), current_version="0.8.14")
         is None
     )
     # Downgrade rejected
@@ -245,16 +243,16 @@ def test_parse_manifest_enforces_version_platform_and_url_binding():
         parse_uploader_installer_manifest(
             _manifest_bytes(
                 "0.9.0",
-                urls=["https://evil.example/releases/v0.9.0/RivalHub-Demo-Uploader-Setup-0.9.0.exe"],
+                urls=[
+                    "https://evil.example/releases/v0.9.0/RivalHub-Demo-Uploader-Setup-0.9.0.exe"
+                ],
             ),
             current_version="0.8.14",
         )
     assert exc.value.code == "invalid_manifest"
     # Prerelease rejected
     with pytest.raises(UpdateVerificationError) as exc:
-        parse_uploader_installer_manifest(
-            _manifest_bytes("0.9.0-rc.1"), current_version="0.8.14"
-        )
+        parse_uploader_installer_manifest(_manifest_bytes("0.9.0-rc.1"), current_version="0.8.14")
     assert exc.value.code == "invalid_manifest"
 
 
@@ -354,9 +352,7 @@ def test_coordinator_respects_busy_state_launches_once_and_guards_loops(
     private, public_b64 = _keypair()
     installer_bytes = b"installer-ok"
     installer_sha = hashlib.sha256(installer_bytes).hexdigest()
-    manifest = _manifest_bytes(
-        "0.9.0", size=len(installer_bytes), sha256=installer_sha
-    )
+    manifest = _manifest_bytes("0.9.0", size=len(installer_bytes), sha256=installer_sha)
     sig = _sign(private, manifest)
     install_dir = tmp_path / "app"
     manifest_url = "https://dakupdate.starfie1d.top/releases/uploader/latest.json"
