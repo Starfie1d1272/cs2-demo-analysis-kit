@@ -96,13 +96,16 @@ export const playerScoreboardRowSchema = z.object({
 
 export const accountContextAvailabilitySchema = z.enum(['available', 'partial', 'missing']);
 
+export const replayClockDurationSourceSchema = z.enum(['observed', 'standard']);
+
 export const timelineEventSchema = z.object({
   id: z.string(),
   roundNumber: z.number().int().positive(),
   tick: z.number().int().positive(),
   timeSeconds: z.number().nonnegative(),
   clockPhase: z.enum(['freeze', 'round', 'bomb', 'round-end']),
-  clockSeconds: z.number().nonnegative(),
+  clockSeconds: z.number().nonnegative().nullable(),
+  clockDurationSource: replayClockDurationSourceSchema.nullable().optional(),
   clockLabel: z.string(),
   type: z.enum(['kill', 'bomb', 'grenade', 'round-end']),
   label: z.string(),
@@ -181,6 +184,7 @@ export const demoViewModelSchema = z.object({
 export type DemoViewModel = z.infer<typeof demoViewModelSchema>;
 export type PlayerScoreboardRow = z.infer<typeof playerScoreboardRowSchema>;
 export type PlayerRoundFact = z.infer<typeof playerRoundFactSchema>;
+export type ReplayClockDurationSource = z.infer<typeof replayClockDurationSourceSchema>;
 export type TimelineEvent = z.infer<typeof timelineEventSchema>;
 export type EconomyPoint = z.infer<typeof economyPointSchema>;
 export type HeatmapPoint = z.infer<typeof heatmapPointSchema>;

@@ -15,7 +15,7 @@
 - 原始 DemoPackage：`@cs2dak/pipeline.analyzeMatchWorkspace(demoPackage)`。
 - 已有同场 package、AnalysisBundle 和 canonical performance facts：`@cs2dak/analytics.buildMatchWorkspaceFromAnalysis(pkg, bundle, facts)`。
 
-工作台模型使用 `cs2-demo-analysis-kit/workspace-0.2`，必填 `buyQuality`、`players[].roundSummary` 和 `reportHighlights`，由 analytics 预计算。
+工作台模型使用 `cs2-demo-analysis-kit/workspace-0.3`，必填 `buyQuality`、`players[].roundSummary` 和 `reportHighlights`，且 `timeline[].clockSeconds` 在冻结或缺少回合时为 `null`；旧 `workspace-0.2` JSON 需从原始 v3 ZIP 重建。
 
 `buildDemoViewModel(bundle, options?)`、pipeline 和 analytics 的工作台入口均接收 `DemoViewOptions`：
 

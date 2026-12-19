@@ -146,6 +146,6 @@ DAK build 从精确固定的 cs2-demo-format@3.1.0 和 rival-rating@0.3.0 原版
 - 已有原始 DemoPackage：由宿主调用 `@cs2dak/pipeline.analyzeMatchWorkspace(input, options?)`。
 - 已有同场 package、AnalysisBundle 与 canonical facts：调用 `@cs2dak/analytics.buildMatchWorkspaceFromAnalysis(pkg, bundle, facts, options?)`；supplied facts 仍交 Core 校验。
 
-`workspace-0.2` 展示模型必填 `buyQuality`、`players[].roundSummary` 与 `reportHighlights`，领域结果由 analytics 预计算，presentation/report 只排版。工作台投影检查 hash/map/tickrate/team、canonical player-round facts 和 roster 的输入一致性；该检查不承担鉴权或通用篡改检测。
+`workspace-0.3` 展示模型（`AnalysisBundle` 为 `cs2-demo-analysis-kit/2.0`）必填 `buyQuality`、`players[].roundSummary` 与 `reportHighlights`，`timeline[].clockSeconds` 在冻结或缺少回合时为 `null`，旧 JSON 需从原始 v3 ZIP 重建。领域结果由 analytics 预计算，presentation/report 只排版。工作台投影检查 hash/map/tickrate/team、canonical player-round facts 和 roster 的输入一致性；该检查不承担鉴权或通用篡改检测。
 
 `DemoViewOptions` 由宿主注入 radarImageUrl/lowerRadarImageUrl，省略时为 null；Studio 图片路径属于 library 层。独立组件入口为 react/scoreboard、react/table、react/replay。ReplayViewer 的数据合同仅为 WorkspaceReplay/MapView；ScoreboardTableRow 是窄输入，rr/accountRR 可为 null。组件发出交互回调，宿主处理导航与持久化。analytics/pipeline 的 API 直接由各自包导出，presentation 不转发分析 API。实际用法见 [架构](architecture.md)。

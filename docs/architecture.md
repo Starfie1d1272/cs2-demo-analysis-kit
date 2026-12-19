@@ -90,7 +90,7 @@ const model = buildMatchWorkspaceFromAnalysis(pkg, analysisBundle, performanceFa
 
 该投影先交 Core 校验 supplied facts，再检查 package/bundle 的源 hash、schema、地图、tickrate、队伍元数据、canonical player-round 行及记分板 roster，防止组合错场数据。这是输入一致性检查，不提供鉴权或任意篡改检测。Core 按源与私有快照决定是否需要重建校验事实。
 
-工作台合同为 `workspace-0.2`，必填 `buyQuality`、`players[].roundSummary` 和 `reportHighlights`；analytics 预计算后交给 UI，报告 helper 仅排版。
+工作台合同为 `workspace-0.3`（`AnalysisBundle` 为 `cs2-demo-analysis-kit/2.0`），必填 `buyQuality`、`players[].roundSummary` 和 `reportHighlights`，且 `timeline[].clockSeconds` 在冻结或缺少回合时为 `null`；旧 JSON 需从原始 v3 ZIP 重建。analytics 预计算后交给 UI，报告 helper 仅排版。
 
 独立组件可从 `@cs2dak/react/scoreboard`、`@cs2dak/react/table`、`@cs2dak/react/replay` 导入。记分板消费窄 `ScoreboardTableRow[]`，`rr` / `accountRR` 可为 `null`。独立 `ReplayViewerProps` 的数据仅为 `WorkspaceReplay` 与 `MapView`，另有跳转和初始时钟选项；它不要求完整工作台。
 

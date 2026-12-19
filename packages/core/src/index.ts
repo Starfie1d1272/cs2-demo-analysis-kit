@@ -41,7 +41,13 @@ export type { SideWinRateStats, TeamSideWinRates } from './side-win-rate.js';
 
 export * from './tournament-facts.js';
 export { buildQaReport } from './qa.js';
-export { buildTimeline, buildEconomy, buildHeatmap } from './timeline.js';
+export {
+  buildTimeline,
+  buildEconomy,
+  buildHeatmap,
+  selectRoundBombLifecycle,
+  type RoundBombLifecycle,
+} from './timeline.js';
 export { buildPlayerWeaponHighlights } from './weapon-highlights.js';
 export { round, clamp, getOrInit, normalizeWeapon, killWeaponName } from './utils.js';
 

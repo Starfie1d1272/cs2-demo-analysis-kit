@@ -7,9 +7,11 @@ import {
   type TeamKey,
 } from '@cs2dak/contract';
 import {
+  STANDARD_ROUND_SECONDS,
   calloutNear,
   getCalloutTendencies,
   getPrimaryCalloutRegion,
+  remainingRoundSeconds,
   resolveSiteEntry,
   type CalloutGrid,
   type TacticalRegion,
@@ -23,10 +25,14 @@ import {
   replayTickAt,
   type ReplayRoundContext,
 } from './replay-round-context.js';
-import { buildPlayerRoundPerformanceFacts, type PlayerRoundPerformanceFacts } from '@cs2dak/core';
+import {
+  buildPlayerRoundPerformanceFacts,
+  selectRoundBombLifecycle,
+  type PlayerRoundPerformanceFacts,
+} from '@cs2dak/core';
 import type { OpeningPattern, OpeningPressureEvent, TacticalFrameSample } from './types.js';
 
-export const TACTICAL_FACT_VERSION = 10;
+export const TACTICAL_FACT_VERSION = 11;
 export type ExecuteBucket = 'rush' | 'fast' | 'mid' | 'late';
 
 export interface SiteEntryOccurrence {
@@ -117,10 +123,10 @@ function locateGrid(grid: CalloutGrid | null, point: Vec3) {
   return calloutNear(grid, point, { horizontalRadius: 20, verticalRadius: 40 });
 }
 
-const ROUND_SECONDS = 115;
-
-function remainSecAt(tick: number, freezeEndTick: number, tickrate: number): number {
-  return Math.max(0, Math.round(ROUND_SECONDS - (tick - freezeEndTick) / tickrate));
+function remainSecAt(tick: number, round: DemoPackage['rounds'][number], tickrate: number): number {
+  return Math.round(
+    remainingRoundSeconds(tick, round.freezeEndTick, tickrate, STANDARD_ROUND_SECONDS),
+  );
 }
 
 function bucketOf(remainSec: number | null): ExecuteBucket | null {
@@ -225,7 +231,7 @@ function siteEntriesFor(
       bySite[site].set(track.playerIndex, {
         playerIndex: track.playerIndex,
         tick,
-        remainSec: remainSecAt(tick, round.freezeEndTick, tickrate),
+        remainSec: remainSecAt(tick, round, tickrate),
         callout,
         entryCallout: trajectory.at(-2) ?? null,
         entryChokeId: resolved.entryChokeId,
@@ -271,17 +277,16 @@ function plantFor(
   round: DemoPackage['rounds'][number],
   tickrate: number,
 ): TacticalPlantFact | null {
-  const plant = pkg.bombs.find(
-    (event) =>
-      event.roundNumber === round.roundNumber &&
-      event.type === 'planted' &&
-      (event.site === 'a' || event.site === 'b'),
+  const lifecycle = selectRoundBombLifecycle(
+    pkg.bombs.filter((event) => event.roundNumber === round.roundNumber),
+    round.endTick,
   );
+  const plant = lifecycle?.plant;
   if (!plant || (plant.site !== 'a' && plant.site !== 'b')) return null;
   return {
     site: plant.site,
     tick: plant.tick,
-    remainSec: remainSecAt(plant.tick, round.freezeEndTick, tickrate),
+    remainSec: remainSecAt(plant.tick, round, tickrate),
   };
 }
 

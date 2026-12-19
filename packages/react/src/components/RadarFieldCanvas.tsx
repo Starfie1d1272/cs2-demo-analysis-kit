@@ -363,7 +363,9 @@ export function RadarFieldCanvas({
             }}
           />
         </label>
-        <span className="dak-radar-time-meta">4x · 1:55-{endClock}</span>
+        <span className="dak-radar-time-meta">
+          4x · {formatClock(field.maxSec)}-{endClock}
+        </span>
       </div>
     </div>
   );
