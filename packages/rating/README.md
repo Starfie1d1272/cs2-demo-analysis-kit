@@ -9,6 +9,6 @@ const accountRatings = computeAccountRatings(signals);
 const indicatorRatings = computeIndicatorRatings(indicators);
 ```
 
-公式与冻结基线归 `@rivalhub/rival-rating`。构建从固定版本的原版源生成 JS 与完整声明，记录源/声明哈希及许可证。该上游为精确 devDependency；本包 runtime 仅依赖 Zod。
+公式与冻结基线归 `@rivalhub/rival-rating`（标准编译 ESM + `.d.ts`）。本包 runtime 依赖 `@rivalhub/rival-rating` 与 `zod`。
 
 `analytics.deriveRRSignals` 提取信号；pipeline 组织事实、空间上下文和评分调用。单场与 cohort 共用 frozen pro baseline，缺失输入保持 null。

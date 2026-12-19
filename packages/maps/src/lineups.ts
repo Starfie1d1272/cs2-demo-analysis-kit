@@ -1,7 +1,5 @@
 import type { Vec3 } from './nav.js';
-
-/** CS2 竞技模式标准回合时长（秒，freeze 结束后）。 */
-const ROUND_DURATION_SECONDS = 115;
+import { STANDARD_ROUND_SECONDS, formatClockSeconds } from './round-clock.js';
 
 export type LineupClusterMode = 'loose' | 'strict';
 
@@ -229,8 +227,8 @@ export function buildLineupClusters({
       if (secondsSinceFreeze >= 0) {
         const bucketStart = Math.floor(secondsSinceFreeze / 10) * 10;
         const midpoint = bucketStart + 5; // 桶中值，如 10-20s 桶取 15s
-        const remaining = Math.max(0, ROUND_DURATION_SECONDS - midpoint);
-        const label = `${Math.floor(remaining / 60)}:${String(Math.round(remaining % 60)).padStart(2, '0')}`;
+        const remaining = Math.max(0, STANDARD_ROUND_SECONDS - midpoint);
+        const label = formatClockSeconds(remaining);
         const bc = bucketCounts[idx];
         bc.set(label, (bc.get(label) ?? 0) + 1);
       }

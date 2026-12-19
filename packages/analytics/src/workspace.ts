@@ -32,6 +32,7 @@ import {
   aggregatePlayerRoundPerformanceFacts,
   assertPlayerRoundPerformanceFacts,
   deriveKillTrades,
+  selectRoundBombLifecycle,
   type PlayerRoundPerformanceFacts,
 } from '@cs2dak/core';
 import { buildMatchBuyQuality } from './insights.js';
@@ -69,7 +70,7 @@ export function buildMatchWorkspaceFromAnalysis(
   }));
 
   return matchWorkspaceModelSchema.parse({
-    version: 'cs2-demo-analysis-kit/workspace-0.2',
+    version: 'cs2-demo-analysis-kit/workspace-0.3',
     sourceSchemaVersion: bundle.sourceSchemaVersion,
     title: view.title,
     subtitle: view.subtitle,
@@ -898,10 +899,10 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
   const sortedPackageRounds = [...pkg.rounds].sort((a, b) => a.startTick - b.startTick);
   const targetEndTickByRound = new Map<number, number>();
   sortedPackageRounds.forEach((round, index) => {
-    targetEndTickByRound.set(
-      round.roundNumber,
-      sortedPackageRounds[index + 1]?.startTick ?? round.endTick,
-    );
+    const nextStartTick = sortedPackageRounds[index + 1]?.startTick;
+    if (nextStartTick != null) {
+      targetEndTickByRound.set(round.roundNumber, nextStartTick);
+    }
   });
   const economyByRoundPlayer = new Map(
     pkg.playerEconomies.map((row) => [`${row.roundNumber}:${row.playerIndex}`, row]),
@@ -916,7 +917,7 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
     };
 
     const officialEndTick = endTickByRound.get(roundRow.roundNumber);
-    const targetEndTick = targetEndTickByRound.get(roundRow.roundNumber) ?? officialEndTick;
+    const targetEndTick = targetEndTickByRound.get(roundRow.roundNumber);
 
     return {
       roundNumber: roundRow.roundNumber,
@@ -973,13 +974,17 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
       bomb: buildRoundBomb(bombsByRound.get(roundRow.roundNumber) ?? []),
       groundBombs: buildGroundBombs(
         bombsByRound.get(roundRow.roundNumber) ?? [],
-        targetEndTick ?? roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
+        targetEndTick ??
+          officialEndTick ??
+          roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
       ),
       groundDefusers: buildGroundDefusers(
         roundRow,
         replay.meta.coordScale || 1,
         sourceRound?.freezeEndTick ?? roundRow.startTick,
-        targetEndTick ?? roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
+        targetEndTick ??
+          officialEndTick ??
+          roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
       ),
       players: roundRow.players.map((player) => {
         // v3 起 x/y/z/yaw 为差分编码，flash 改为独立列（0.1 秒单位，flags 不再含致盲位）
@@ -1081,15 +1086,15 @@ function normalizeHeldGrenades(value: unknown): WorkspaceReplayLoadout['grenades
 
 /** 从 bombs.json 取该回合 C4 锚点：plant 位置定格，defuse/explode 决定终态。 */
 function buildRoundBomb(events: DemoPackage['bombs']): WorkspaceReplayRound['bomb'] {
-  const plant = events.find((event) => event.type === 'planted');
-  if (!plant) return null;
+  const lifecycle = selectRoundBombLifecycle(events);
+  if (!lifecycle) return null;
   return {
-    plantTick: plant.tick,
-    x: plant.position.x,
-    y: plant.position.y,
-    z: plant.position.z,
-    defuseTick: events.find((event) => event.type === 'defused')?.tick ?? null,
-    explodeTick: events.find((event) => event.type === 'exploded')?.tick ?? null,
+    plantTick: lifecycle.plant.tick,
+    x: lifecycle.plant.position.x,
+    y: lifecycle.plant.position.y,
+    z: lifecycle.plant.position.z,
+    defuseTick: lifecycle.defuseTick,
+    explodeTick: lifecycle.explodeTick,
   };
 }
 

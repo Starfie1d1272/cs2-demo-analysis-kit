@@ -670,7 +670,16 @@ function RoundExplorer({
                   role={canOpenReplay ? 'button' : undefined}
                   title={canOpenReplay ? '点击跳到 2D 回放对应时刻' : undefined}
                 >
-                  <span className="dak-mono dak-muted">{event.clockLabel}</span>
+                  <span
+                    className="dak-mono dak-muted"
+                    title={
+                      event.clockDurationSource === 'standard'
+                        ? '按标准时长估算（非观测倒计时）'
+                        : undefined
+                    }
+                  >
+                    {event.clockLabel}
+                  </span>
                   <span className="dak-badge">{event.type}</span>
                   <span>{event.label}</span>
                 </div>

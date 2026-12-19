@@ -1,3 +1,5 @@
+import { STANDARD_ROUND_SECONDS } from '@cs2dak/maps';
+
 /**
  * RadarField —— 雷达覆盖场合同（描述性地图控制原语）。
  *
@@ -77,4 +79,4 @@ export interface RadarField {
 export const RADAR_FIELD_SCHEMA_VERSION = 1;
 
 /** 一回合 1:55 = 115s（freeze 后逐秒采样窗，含残局/换防段；已实证）。 */
-export const RADAR_FIELD_MAX_SEC = 115;
+export const RADAR_FIELD_MAX_SEC = STANDARD_ROUND_SECONDS;

@@ -91,7 +91,7 @@ export const analysisProvenanceSchema = z.object({
 });
 
 export const analysisBundleSchema = z.object({
-  version: z.literal('cs2-demo-analysis-kit/1.0'),
+  version: z.literal('cs2-demo-analysis-kit/2.0'),
   sourceSchemaVersion: z.enum(['cs2-demo-format/3.0', 'cs2-demo-format/3.1']),
   provenance: analysisProvenanceSchema,
   mapName: z.string(),
