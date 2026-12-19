@@ -150,21 +150,27 @@ export default function App() {
   }, []);
   async function connect() {
     const generation = ++pairingGeneration.current;
+    const busyToken = `pairing-${generation}`;
+    let busyHeld = false;
     setProblem(null);
-    if (ready && !(await native().set_busy(true))) {
-      setNotice('程序正在准备安装更新，请等待重启完成后再连接。');
-      return;
-    }
     setPairing(true);
     setNotice('正在打开授权页面…');
-    // Finish an older native write/rollback before another attempt can use its credentials.
-    await pairingWork.current;
-    if (generation !== pairingGeneration.current) return;
     let finish!: () => void;
+    const previousWork = pairingWork.current;
     pairingWork.current = new Promise<void>((resolve) => {
       finish = resolve;
     });
     try {
+      if (ready) {
+        busyHeld = await native().set_busy(true, busyToken);
+        if (!busyHeld) {
+          setNotice('程序正在准备安装更新，请等待重启完成后再连接。');
+          return;
+        }
+      }
+      // Finish an older native write/rollback before another attempt can use its credentials.
+      await previousWork;
+      if (generation !== pairingGeneration.current) return;
       const baseUrl = normalizeBaseUrl(address);
       await native().configure(baseUrl);
       if (generation !== pairingGeneration.current) return;
@@ -207,9 +213,9 @@ export default function App() {
       else void logDiagnostic(error);
     } finally {
       finish();
-      if (ready)
+      if (ready && busyHeld)
         void native()
-          .set_busy(false)
+          .set_busy(false, busyToken)
           .catch(() => {});
       if (generation === pairingGeneration.current) {
         setPairing(false);
@@ -221,14 +227,17 @@ export default function App() {
     setTasks((rows) => rows.map((row) => (row.id === id ? { ...row, ...update } : row)));
   async function run(files: Array<DemoFile & Partial<UploadUpdate>>) {
     if (running.current) return;
-    if (!(await native().set_busy(true))) {
-      setNotice('程序正在准备安装更新，请等待重启完成后再上传。');
-      return;
-    }
     running.current = true;
+    const busyToken = `batch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let busyHeld = false;
     setBusy(true);
     setProblem(null);
     try {
+      busyHeld = await native().set_busy(true, busyToken);
+      if (!busyHeld) {
+        setNotice('程序正在准备安装更新，请等待重启完成后再上传。');
+        return;
+      }
       for (const file of files) {
         const attempt = (attempts.current.get(file.id) ?? 0) + 1;
         attempts.current.set(file.id, attempt);
@@ -312,9 +321,10 @@ export default function App() {
     } finally {
       setBusy(false);
       running.current = false;
-      void native()
-        .set_busy(false)
-        .catch(() => {});
+      if (busyHeld)
+        void native()
+          .set_busy(false, busyToken)
+          .catch(() => {});
     }
   }
   async function select() {
@@ -662,6 +672,24 @@ export default function App() {
                       )}
                       {['failed', 'unconfirmed'].includes(task.phase) && (
                         <div className="row-actions">
+                          {task.error?.code === 'CLIENT_UPDATE_REQUIRED' && (
+                            <>
+                              <button
+                                className="text-button"
+                                onClick={() =>
+                                  act(async () => setUpdateStatus(await native().check_update()))
+                                }
+                              >
+                                检查更新
+                              </button>
+                              <button
+                                className="text-button"
+                                onClick={() => act(() => native().open_update_download())}
+                              >
+                                打开官方下载 <ExternalLink size={12} />
+                              </button>
+                            </>
+                          )}
                           {task.error &&
                             (task.error.status !== undefined ||
                               task.error.code.startsWith('HTTP_') ||

@@ -56,22 +56,21 @@ def main() -> int:
     )
     parser.add_argument(
         "--verify-public-key",
-        default="",
+        required=True,
         help="Built-in client raw 32-byte base64 Ed25519 public key that must verify the output",
     )
     args = parser.parse_args()
 
+    expected_public_key = load_public_key(args.verify_public_key)
     private_key = load_private_key(args.key_env)
     manifest_bytes = args.manifest.read_bytes()
     signature = private_key.sign(manifest_bytes)
-    if args.verify_public_key:
-        expected_public_key = load_public_key(args.verify_public_key)
-        try:
-            expected_public_key.verify(signature, manifest_bytes)
-        except InvalidSignature as exc:
-            raise SystemExit(
-                "Generated signature does NOT match the built-in client public key!"
-            ) from exc
+    try:
+        expected_public_key.verify(signature, manifest_bytes)
+    except InvalidSignature as exc:
+        raise SystemExit(
+            "Generated signature does NOT match the built-in client public key!"
+        ) from exc
     args.output.write_text(
         base64.b64encode(signature).decode("ascii") + "\n", encoding="ascii"
     )

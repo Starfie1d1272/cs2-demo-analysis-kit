@@ -42,7 +42,11 @@ from cs2dak.diagnostics import (
     sanitize_text,
 )
 from cs2dak.uploader_transport import UploaderTransport
-from cs2dak.uploader_update import OFFICIAL_RELEASE_PAGE, UploaderUpdateCoordinator
+from cs2dak.uploader_update import (
+    OFFICIAL_RELEASE_PAGE,
+    UploaderUpdateCoordinator,
+    acquire_single_instance_lock,
+)
 
 SERVICE = "com.starfie1d.rivalhub-demo-uploader"
 PREFIX = "/api/integrations/dak"
@@ -102,7 +106,7 @@ class UploaderApi:
         self._cancel_event = threading.Event()
         self._export_threads: set[threading.Thread] = set()
         self._active_requests = 0
-        self._batch_busy = False
+        self._busy_tokens: set[str] = set()
         self._draining = False
         self._origin = ""
         self._connection_rollback = None
@@ -118,7 +122,7 @@ class UploaderApi:
     def _is_idle(self) -> bool:
         with self._lock:
             return (
-                not self._batch_busy
+                not self._busy_tokens
                 and self._active_requests == 0
                 and not self._export_threads
                 and not any(job["state"] == "running" for job in self._jobs.values())
@@ -137,12 +141,18 @@ class UploaderApi:
         if window is not None:
             threading.Timer(0.25, window.destroy).start()
 
-    def set_busy(self, busy: bool) -> bool:
+    def set_busy(self, busy: bool, token: str = "") -> bool:
+        key = token or "__default__"
+        should_try_apply = False
         with self._lock:
-            if busy and self._draining:
-                return False
-            self._batch_busy = bool(busy)
-        if not busy and self._updater.snapshot().get("status") == "ready":
+            if busy:
+                if self._draining:
+                    return False
+                self._busy_tokens.add(key)
+                return True
+            self._busy_tokens.discard(key)
+            should_try_apply = not self._busy_tokens
+        if should_try_apply and self._updater.snapshot().get("status") == "ready":
             self._updater.try_apply_if_idle()
         return True
 
@@ -150,10 +160,7 @@ class UploaderApi:
         return self._updater.snapshot()
 
     def check_update(self) -> dict:
-        result = self._updater.check()
-        if result.get("status") in {"available", "ready"}:
-            self._updater.start_background_flow()
-        return result
+        return self._updater.request_check()
 
     def cancel_update(self) -> dict:
         return self._updater.cancel()
@@ -663,6 +670,7 @@ def main():
     userdata = base / "RivalHub Demo Uploader"
     logfile = setup_logging(userdata, log)
     api = None
+    instance_lock = None
     previous_thread_hook = threading.excepthook
 
     def thread_failure(args):
@@ -681,6 +689,15 @@ def main():
                 raise RuntimeError(problem)
             stage = "startup.netfx"
             load_windows_runtime()
+        stage = "startup.single-instance"
+        instance_lock = acquire_single_instance_lock(userdata / "uploader.instance.lock")
+        if instance_lock is None:
+            log.info("another uploader instance is already running; exiting")
+            show_failure(
+                logfile,
+                "RivalHub Demo Uploader 已在运行中，请先切换到已打开的窗口。",
+            )
+            return
         # Import only after persistent diagnostics and Windows preflight are available.
         stage = "startup.webview-import"
         import webview
@@ -701,8 +718,18 @@ def main():
             height=800,
             min_size=(820, 640),
         )
-        api._updater.set_window_ready()
-        api._window.events.loaded += lambda: log.info("webview loaded")
+
+        def on_window_shown() -> None:
+            log.info("webview shown")
+            api._updater.set_window_ready()
+
+        def on_window_loaded() -> None:
+            log.info("webview loaded")
+            api._updater.set_window_ready()
+
+        if hasattr(api._window.events, "shown"):
+            api._window.events.shown += on_window_shown
+        api._window.events.loaded += on_window_loaded
         api._updater.start_background_flow()
         stage = "startup.webview-start"
         webview.start(
@@ -721,6 +748,11 @@ def main():
                 log.info("closed; temporary exports removed")
             except Exception as exc:  # noqa: BLE001 - Cleanup must not replace an active startup failure.
                 log_failure(log, exc, "shutdown.cleanup")
+        if instance_lock is not None:
+            try:
+                instance_lock.close()
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

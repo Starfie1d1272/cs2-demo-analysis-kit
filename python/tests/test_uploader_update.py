@@ -267,16 +267,28 @@ def test_detect_managed_install_distinguishes_managed_and_portable(tmp_path: Pat
         userdata,
         platform="win32",
         frozen=True,
+        channel="stable",
         executable=exe,
         registry_reader=lambda: (str(install_dir), "0.8.14"),
     )
     assert managed.managed is True
     assert managed.install_dir == install_dir.resolve(strict=False)
 
+    unmarked = detect_managed_install(
+        userdata,
+        platform="win32",
+        frozen=True,
+        executable=exe,
+        registry_reader=lambda: (str(install_dir), "0.8.14"),
+    )
+    assert unmarked.managed is False
+    assert unmarked.reason == "non_stable_channel"
+
     portable = detect_managed_install(
         userdata,
         platform="win32",
         frozen=True,
+        channel="stable",
         executable=tmp_path / "Portable" / "rivalhub-demo-uploader.exe",
         registry_reader=lambda: (str(install_dir), "0.8.14"),
     )
@@ -287,6 +299,7 @@ def test_detect_managed_install_distinguishes_managed_and_portable(tmp_path: Pat
         userdata,
         platform="win32",
         frozen=True,
+        channel="stable",
         executable=exe,
         registry_reader=lambda: (None, None),
     )
@@ -389,8 +402,8 @@ def test_coordinator_respects_busy_state_launches_once_and_guards_loops(
     assert launched == []
 
     # Active batch prevents launch even after window is ready
-    coord.set_window_ready()
     busy["active"] = True
+    coord.set_window_ready()
     assert coord.try_apply_if_idle()["status"] == "ready"
     assert launched == []
     assert exited == []
@@ -579,8 +592,90 @@ def test_cancel_before_download_is_not_overwritten(tmp_path: Path):
 def test_set_busy_blocks_update_handoff_until_batch_finishes(tmp_path: Path):
     api = UploaderApi(tmp_path)
     assert api._is_idle() is True
-    assert api.set_busy(True) is True
+    assert api.set_busy(True, "pairing-1") is True
+    assert api.set_busy(True, "pairing-2") is True
+    assert api.set_busy(False, "pairing-1") is True
+    # Releasing old token must NOT clear the newer active operation.
     assert api._is_idle() is False
-    assert api.set_busy(False) is True
+    assert api.set_busy(False, "pairing-2") is True
     assert api._is_idle() is True
     api.close()
+
+
+def test_cancel_during_download_prevents_staging_and_ready_transition(tmp_path: Path, monkeypatch):
+    private, public_b64 = _keypair()
+    installer_bytes = b"installer-ok"
+    installer_sha = hashlib.sha256(installer_bytes).hexdigest()
+    manifest = _manifest_bytes("0.9.0", size=len(installer_bytes), sha256=installer_sha)
+    sig = _sign(private, manifest)
+    userdata = tmp_path / "userdata"
+    manifest_url = "https://dakupdate.starfie1d.top/releases/uploader/latest.json"
+
+    coord = UploaderUpdateCoordinator(
+        userdata,
+        current_version="0.8.14",
+        public_key_b64=public_b64,
+        manifest_pairs=[(manifest_url, manifest_url + ".sig")],
+        install_detector=lambda: ManagedInstallInfo(
+            managed=True,
+            reason="inno_managed",
+            install_dir=tmp_path / "app",
+            installed_version="0.8.14",
+        ),
+        opener=lambda req, timeout: _FakeResponse(
+            sig if req.full_url.endswith(".sig") else manifest
+        ),
+        platform="win32",
+    )
+
+    def fake_download_then_cancel(urls, dest, **kwargs):
+        dest.write_bytes(installer_bytes)
+        coord.cancel()
+        return dest
+
+    monkeypatch.setattr("cs2dak.uploader_update.download_with_fallback", fake_download_then_cancel)
+    assert coord.check()["status"] == "available"
+    result = coord.download_and_prepare()
+    assert result["status"] == "cancelled"
+    assert not (userdata / "updates" / "staged-manifest.json").exists()
+    assert not (userdata / "updates" / "staged-manifest.json.sig").exists()
+
+
+def test_single_instance_lock_prevents_second_holder(tmp_path: Path):
+    from cs2dak.uploader_update import acquire_single_instance_lock
+
+    lock_path = tmp_path / "uploader.instance.lock"
+    first = acquire_single_instance_lock(lock_path)
+    assert first is not None
+    try:
+        second = acquire_single_instance_lock(lock_path)
+        assert second is None
+    finally:
+        first.close()
+    third = acquire_single_instance_lock(lock_path)
+    assert third is not None
+    third.close()
+
+
+def test_sign_script_rejects_empty_verify_public_key(tmp_path: Path):
+    import subprocess
+    import sys
+
+    manifest = tmp_path / "m.json"
+    out = tmp_path / "m.sig"
+    manifest.write_text("{}", encoding="utf-8")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(Path(__file__).resolve().parents[2] / "scripts" / "sign-update-manifest.py"),
+            str(manifest),
+            str(out),
+            "--verify-public-key",
+            "",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert not out.exists()

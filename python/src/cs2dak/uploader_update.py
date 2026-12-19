@@ -91,7 +91,31 @@ def _read_build_channel(is_frozen: bool) -> str:
     marker = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "build-channel.txt"
     if marker.is_file():
         return marker.read_text(encoding="utf-8").strip().lower()
-    return RELEASE_CHANNEL
+    return "unmarked"
+
+
+def acquire_single_instance_lock(lock_path: Path):
+    """Acquire an exclusive non-blocking process lock file; return handle or None."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = lock_path.open("a+b")
+    try:
+        handle.seek(0)
+        if os.fstat(handle.fileno()).st_size == 0:
+            handle.write(b"1")
+            handle.flush()
+        handle.seek(0)
+        if sys.platform == "win32":
+            import msvcrt
+
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        handle.close()
+        return None
+    return handle
 
 
 def detect_managed_install(
@@ -229,6 +253,7 @@ class UploaderUpdateCoordinator:
         self._lock = threading.Lock()
         self._cancel_event = threading.Event()
         self._worker: threading.Thread | None = None
+        self._op_seq = 0
         self._session_cancelled = False
         self._ready_to_apply = False
         self._installing = False
@@ -274,8 +299,25 @@ class UploaderUpdateCoordinator:
         return record.get("status") in {"launching", "failed"}
 
     def set_window_ready(self) -> None:
+        should_apply = False
         with self._lock:
-            self._ready_to_apply = True
+            if not self._ready_to_apply:
+                self._ready_to_apply = True
+                should_apply = (
+                    not self._session_cancelled
+                    and not self._installing
+                    and self._state.get("status") == "ready"
+                )
+        if should_apply:
+            self.try_apply_if_idle()
+
+    def _is_op_current(self, op_seq: int | None, cancel_event: threading.Event | None) -> bool:
+        with self._lock:
+            if self._session_cancelled:
+                return False
+            if op_seq is not None and op_seq != self._op_seq:
+                return False
+        return cancel_event is None or not cancel_event.is_set()
 
     def _clear_staged_cache(self, installer_path: Path | None = None) -> None:
         self._staged_manifest.unlink(missing_ok=True)
@@ -311,8 +353,15 @@ class UploaderUpdateCoordinator:
             return None
         return asset, path
 
-    def check(self, *, ignore_loop_guard: bool = False) -> dict:
+    def check(
+        self,
+        *,
+        ignore_loop_guard: bool = False,
+        op_seq: int | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> dict:
         """Check for a signed stable update within the shared 5-second budget."""
+        active_cancel = self._cancel_event if cancel_event is None else cancel_event
         info = self._install_detector()
         self._install_info = info
         if not info.managed:
@@ -344,7 +393,7 @@ class UploaderUpdateCoordinator:
                 canCancel=False,
             )
 
-        if self._session_cancelled and not ignore_loop_guard:
+        if not ignore_loop_guard and not self._is_op_current(op_seq, active_cancel):
             return self.snapshot()
 
         if not self._public_key_b64.strip():
@@ -369,6 +418,8 @@ class UploaderUpdateCoordinator:
 
         # Prefer an already verified staged installer for this install session.
         staged = self._load_staged_if_valid()
+        if not self._is_op_current(op_seq, active_cancel):
+            return self.snapshot()
         if staged is not None:
             asset, path = staged
             if not ignore_loop_guard and self._is_loop_guarded(asset.version):
@@ -409,6 +460,8 @@ class UploaderUpdateCoordinator:
                 expected_platform="windows-x64",
             )
         except UpdateVerificationError as exc:
+            if not self._is_op_current(op_seq, active_cancel):
+                return self.snapshot()
             log.warning("update check failed code=%s detail=%s", exc.code, exc.message)
             return self._set_state(
                 status="failed",
@@ -417,6 +470,9 @@ class UploaderUpdateCoordinator:
                 canRetry=exc.code != "unconfigured",
                 canCancel=False,
             )
+
+        if not self._is_op_current(op_seq, active_cancel):
+            return self.snapshot()
 
         if asset is None:
             self._asset = None
@@ -459,15 +515,20 @@ class UploaderUpdateCoordinator:
             canCancel=True,
         )
 
-    def download_and_prepare(self) -> dict:
+    def download_and_prepare(
+        self,
+        *,
+        op_seq: int | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> dict:
+        active_cancel = self._cancel_event if cancel_event is None else cancel_event
         asset = self._asset
         manifest_bytes = self._manifest_bytes
         sig_bytes = self._sig_bytes
         if asset is None or manifest_bytes is None or sig_bytes is None:
             return self.snapshot()
-        with self._lock:
-            if self._session_cancelled:
-                return dict(self._state)
+        if not self._is_op_current(op_seq, active_cancel):
+            return self.snapshot()
         self._set_state(
             status="downloading",
             targetVersion=asset.version,
@@ -481,7 +542,8 @@ class UploaderUpdateCoordinator:
         dest = updates_dir(self._updates_root) / asset.name
 
         def on_progress(received: int) -> None:
-            self._set_state(downloadedBytes=received, totalBytes=asset.size)
+            if self._is_op_current(op_seq, active_cancel):
+                self._set_state(downloadedBytes=received, totalBytes=asset.size)
 
         try:
             download_with_fallback(
@@ -491,18 +553,19 @@ class UploaderUpdateCoordinator:
                 expected_size=asset.size,
                 on_progress=on_progress,
                 user_agent=USER_AGENT,
-                cancel_event=self._cancel_event,
+                cancel_event=active_cancel,
             )
         except UpdateError as exc:
-            if self._cancel_event.is_set():
-                self._session_cancelled = True
-                return self._set_state(
-                    status="cancelled",
-                    errorCode="cancelled",
-                    message="已取消本次更新，下次启动将再次检查。",
-                    canRetry=True,
-                    canCancel=False,
-                )
+            if not self._is_op_current(op_seq, active_cancel):
+                if active_cancel.is_set() and op_seq == self._op_seq:
+                    return self._set_state(
+                        status="cancelled",
+                        errorCode="cancelled",
+                        message="已取消本次更新，下次启动将再次检查。",
+                        canRetry=True,
+                        canCancel=False,
+                    )
+                return self.snapshot()
             log_failure(log, exc, "update.download")
             is_integrity = getattr(exc, "stage", "") == "update_download.integrity"
             return self._set_state(
@@ -517,6 +580,27 @@ class UploaderUpdateCoordinator:
                 canCancel=False,
             )
 
+        # Re-check cancellation under lock before persisting cache or promoting to ready.
+        with self._lock:
+            stale = self._session_cancelled or (op_seq is not None and op_seq != self._op_seq)
+            if stale or active_cancel.is_set():
+                if not stale:
+                    self._state.update(
+                        status="cancelled",
+                        errorCode="cancelled",
+                        message="已取消本次更新，下次启动将再次检查。",
+                        canRetry=True,
+                        canCancel=False,
+                    )
+                snapshot = dict(self._state)
+                cancelled = True
+            else:
+                cancelled = False
+                snapshot = {}
+        if cancelled:
+            dest.unlink(missing_ok=True)
+            return snapshot
+
         # Persist the exact signed manifest + .sig bytes so restarts re-verify
         # from the built-in Ed25519 trust root instead of trusting plain JSON.
         self._updates_root.mkdir(parents=True, exist_ok=True)
@@ -527,21 +611,30 @@ class UploaderUpdateCoordinator:
         manifest_tmp.replace(self._staged_manifest)
         sig_tmp.replace(self._staged_sig)
 
-        self._installer_path = dest
-        return self._set_state(
-            status="ready",
-            downloadedBytes=asset.size,
-            totalBytes=asset.size,
-            errorCode="",
-            message=f"更新 {asset.version} 已验证就绪，等待当前任务完成后安装…",
-            canRetry=False,
-            canCancel=False,
-        )
+        with self._lock:
+            if (
+                self._session_cancelled
+                or (op_seq is not None and op_seq != self._op_seq)
+                or active_cancel.is_set()
+            ):
+                self._clear_staged_cache(dest)
+                return dict(self._state)
+            self._installer_path = dest
+            self._state.update(
+                status="ready",
+                downloadedBytes=asset.size,
+                totalBytes=asset.size,
+                errorCode="",
+                message=f"更新 {asset.version} 已验证就绪，等待当前任务完成后安装…",
+                canRetry=False,
+                canCancel=False,
+            )
+            return dict(self._state)
 
     def try_apply_if_idle(self) -> dict:
         """Install the verified staged update once when host window & tasks are idle."""
         with self._lock:
-            if self._installing or not self._ready_to_apply:
+            if self._installing or not self._ready_to_apply or self._session_cancelled:
                 return dict(self._state)
             asset = self._asset
             installer = self._installer_path
@@ -631,22 +724,46 @@ class UploaderUpdateCoordinator:
         self._request_exit()
         return self.snapshot()
 
-    def start_background_flow(self, *, ignore_loop_guard: bool = False) -> None:
-        """Run download/apply asynchronously without blocking the UI thread."""
+    def start_background_flow(
+        self, *, ignore_loop_guard: bool = False, force: bool = False
+    ) -> None:
+        """Run check/download/apply asynchronously on a single serialized generation."""
         with self._lock:
             if self._worker is not None and self._worker.is_alive():
+                if not force:
+                    return
+                self._cancel_event.set()
+            if force:
+                self._session_cancelled = False
+                self._cancel_event = threading.Event()
+                self._op_seq += 1
+            elif self._session_cancelled:
                 return
+            op_seq = self._op_seq
+            cancel_event = self._cancel_event
 
             def work() -> None:
                 try:
                     state = self.snapshot()
-                    if state["status"] in {"idle", "failed", "cancelled"}:
-                        state = self.check(ignore_loop_guard=ignore_loop_guard)
+                    if force or state["status"] in {"idle", "failed", "cancelled", "up_to_date"}:
+                        state = self.check(
+                            ignore_loop_guard=ignore_loop_guard,
+                            op_seq=op_seq,
+                            cancel_event=cancel_event,
+                        )
+                    if not self._is_op_current(op_seq, cancel_event):
+                        return
                     if state["status"] == "available":
-                        state = self.download_and_prepare()
+                        state = self.download_and_prepare(
+                            op_seq=op_seq, cancel_event=cancel_event
+                        )
+                    if not self._is_op_current(op_seq, cancel_event):
+                        return
                     if state["status"] == "ready":
                         self.try_apply_if_idle()
                 except Exception as exc:  # noqa: BLE001 - isolate background update errors
+                    if not self._is_op_current(op_seq, cancel_event):
+                        return
                     log_failure(log, exc, "update.background")
                     self._set_state(
                         status="failed",
@@ -659,21 +776,26 @@ class UploaderUpdateCoordinator:
             self._worker = threading.Thread(target=work, daemon=True, name="uploader-updater")
             self._worker.start()
 
-    def cancel(self) -> dict:
-        self._session_cancelled = True
-        self._cancel_event.set()
-        if self._state.get("status") in {"available", "downloading"}:
-            return self._set_state(
-                status="cancelled",
-                errorCode="cancelled",
-                message="已取消本次更新，下次启动将再次检查。",
-                canRetry=True,
-                canCancel=False,
-            )
+    def request_check(self) -> dict:
+        """Trigger a manual check through the single background coordinator."""
+        self.start_background_flow(force=True)
         return self.snapshot()
 
+    def cancel(self) -> dict:
+        with self._lock:
+            self._session_cancelled = True
+            self._op_seq += 1
+            self._cancel_event.set()
+            if self._state.get("status") in {"checking", "available", "downloading"}:
+                self._state.update(
+                    status="cancelled",
+                    errorCode="cancelled",
+                    message="已取消本次更新，下次启动将再次检查。",
+                    canRetry=True,
+                    canCancel=False,
+                )
+            return dict(self._state)
+
     def retry(self) -> dict:
-        self._session_cancelled = False
-        self._cancel_event.clear()
-        self.start_background_flow(ignore_loop_guard=True)
+        self.start_background_flow(ignore_loop_guard=True, force=True)
         return self.snapshot()

@@ -84,7 +84,7 @@ export interface NativeApi {
   cancel_update(): Promise<UpdateStatus>;
   retry_update(): Promise<UpdateStatus>;
   open_update_download(): Promise<boolean>;
-  set_busy(busy: boolean): Promise<boolean>;
+  set_busy(busy: boolean, token?: string): Promise<boolean>;
 }
 declare global {
   interface Window {

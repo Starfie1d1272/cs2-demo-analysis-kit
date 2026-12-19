@@ -44,6 +44,10 @@ for license_name in ("LICENSE", "THIRD-PARTY-LICENSES.txt"):
 binaries = [(str(cs2df_bin), "bin")]
 hiddenimports = []
 
+build_channel_file = ROOT / "build-channel.txt"
+if build_channel_file.is_file():
+    datas.append((str(build_channel_file), "."))
+
 # Runtime version for diagnostic logs.
 for package in (
     ("cs2dak", "pywebview", "cryptography")

@@ -241,6 +241,8 @@ jobs:
 
       - name: Build standalone RivalHub Demo Uploader
         if: '!inputs.candidate'
+        env:
+          UPLOADER_BUILD_CHANNEL: stable
         run: |
           bash scripts/package-uploader.sh
           id="${DESKTOP_TAG#v}"
