@@ -451,6 +451,8 @@ def test_real_webview_reflection_never_reads_native_window(tmp_path, monkeypatch
             "check_update",
             "cancel_update",
             "retry_update",
+            "open_update_download",
+            "set_busy",
         }
         assert methods == expected | {"close"}
         assert window.events._pywebviewready.count == 1

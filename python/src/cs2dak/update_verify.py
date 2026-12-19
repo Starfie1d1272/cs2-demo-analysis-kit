@@ -219,7 +219,7 @@ def fetch_signed_manifest(
                 opener=opener,
             )
             verify_detached_signature(manifest_bytes, sig_bytes, public_key_b64)
-            return manifest_bytes, manifest_url
+            return manifest_bytes, sig_bytes, manifest_url
         except Exception as exc:  # noqa: BLE001 - fall back to next paired source within budget
             code = _classify_fetch_error(exc)
             last_code = code

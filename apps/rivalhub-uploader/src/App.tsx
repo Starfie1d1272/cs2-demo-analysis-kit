@@ -112,9 +112,15 @@ export default function App() {
     if (
       !ready ||
       !updateStatus ||
-      !['checking', 'available', 'downloading', 'verifying', 'draining', 'installing'].includes(
-        updateStatus.status,
-      )
+      ![
+        'checking',
+        'available',
+        'downloading',
+        'verifying',
+        'ready',
+        'draining',
+        'installing',
+      ].includes(updateStatus.status)
     )
       return;
     const timer = window.setInterval(() => {
@@ -145,6 +151,10 @@ export default function App() {
   async function connect() {
     const generation = ++pairingGeneration.current;
     setProblem(null);
+    if (ready && !(await native().set_busy(true))) {
+      setNotice('程序正在准备安装更新，请等待重启完成后再连接。');
+      return;
+    }
     setPairing(true);
     setNotice('正在打开授权页面…');
     // Finish an older native write/rollback before another attempt can use its credentials.
@@ -197,6 +207,10 @@ export default function App() {
       else void logDiagnostic(error);
     } finally {
       finish();
+      if (ready)
+        void native()
+          .set_busy(false)
+          .catch(() => {});
       if (generation === pairingGeneration.current) {
         setPairing(false);
         setPairingUrl('');
@@ -207,6 +221,10 @@ export default function App() {
     setTasks((rows) => rows.map((row) => (row.id === id ? { ...row, ...update } : row)));
   async function run(files: Array<DemoFile & Partial<UploadUpdate>>) {
     if (running.current) return;
+    if (!(await native().set_busy(true))) {
+      setNotice('程序正在准备安装更新，请等待重启完成后再上传。');
+      return;
+    }
     running.current = true;
     setBusy(true);
     setProblem(null);
@@ -294,6 +312,9 @@ export default function App() {
     } finally {
       setBusy(false);
       running.current = false;
+      void native()
+        .set_busy(false)
+        .catch(() => {});
     }
   }
   async function select() {
@@ -409,6 +430,14 @@ export default function App() {
                 重试更新
               </button>
             )}
+            {['failed', 'unmanaged'].includes(updateStatus.status) && (
+              <button
+                className="text-button"
+                onClick={() => act(() => native().open_update_download())}
+              >
+                打开官方下载 <ExternalLink size={12} />
+              </button>
+            )}
           </aside>
         )}
         {problem && (
@@ -421,6 +450,22 @@ export default function App() {
               {problem.requestId && <p>请求编号：{problem.requestId}</p>}
               <small>错误代码：{problem.code}</small>
             </div>
+            {problem.code === 'CLIENT_UPDATE_REQUIRED' && (
+              <>
+                <button
+                  className="text-button"
+                  onClick={() => act(async () => setUpdateStatus(await native().check_update()))}
+                >
+                  检查更新
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() => act(() => native().open_update_download())}
+                >
+                  打开官方下载 <ExternalLink size={12} />
+                </button>
+              </>
+            )}
             <button className="text-button" onClick={() => setProblem(null)}>
               收起
             </button>

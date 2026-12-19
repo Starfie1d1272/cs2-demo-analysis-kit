@@ -41,10 +41,11 @@ USER_AGENT = "RivalHub-Demo-Uploader-Updater"
 UPDATE_MODE_ARG = "/DAK_UPDATE_RELAUNCH=1"
 UPDATE_ID_PREFIX = "/DAK_UPDATE_ID="
 
-# Built-in raw 32-byte Ed25519 public key (base64). Left empty until the
-# maintainer provisions the protected release secret UPLOADER_UPDATE_SIGNING_KEY.
-# Verification fails closed whenever this constant is empty.
-UPLOADER_MANIFEST_PUBLIC_KEY = ""
+# Built-in raw 32-byte Ed25519 public key (base64), paired with the protected
+# GitHub Environment secret UPLOADER_UPDATE_SIGNING_KEY (desktop-release).
+# Verification fails closed whenever this constant is empty or mismatched.
+UPLOADER_MANIFEST_PUBLIC_KEY = "5mVTYMd5EKq1z5lys29WI7HcSHagzrTPtZhjdMSpLwA="
+RELEASE_CHANNEL = "stable"
 
 MANIFEST_PAIRS: tuple[tuple[str, str], ...] = (
     (
@@ -84,23 +85,36 @@ def _read_inno_uninstall_record() -> tuple[str | None, str | None]:
     return read("Inno Setup: App Path"), read("DisplayVersion")
 
 
+def _read_build_channel(is_frozen: bool) -> str:
+    if not is_frozen:
+        return "dev"
+    marker = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "build-channel.txt"
+    if marker.is_file():
+        return marker.read_text(encoding="utf-8").strip().lower()
+    return RELEASE_CHANNEL
+
+
 def detect_managed_install(
     userdata_dir: Path,
     *,
     platform: str | None = None,
     frozen: bool | None = None,
     executable: Path | None = None,
+    channel: str | None = None,
     registry_reader: Callable[[], tuple[str | None, str | None]] | None = None,
 ) -> ManagedInstallInfo:
     """Confirm that the current executable matches the Inno Setup per-user record."""
     active_platform = sys.platform if platform is None else platform
     is_frozen = getattr(sys, "frozen", False) if frozen is None else frozen
     exe_path = Path(sys.executable) if executable is None else executable
+    active_channel = _read_build_channel(is_frozen) if channel is None else channel
 
     if active_platform != "win32":
         return ManagedInstallInfo(managed=False, reason="unsupported_platform")
     if not is_frozen:
         return ManagedInstallInfo(managed=False, reason="development")
+    if active_channel != "stable":
+        return ManagedInstallInfo(managed=False, reason="non_stable_channel")
 
     reader = _read_inno_uninstall_record if registry_reader is None else registry_reader
     try:
@@ -194,7 +208,8 @@ class UploaderUpdateCoordinator:
     ):
         self._userdata = userdata_dir
         self._updates_root = userdata_dir / "updates"
-        self._staged_meta = self._updates_root / "staged.json"
+        self._staged_manifest = self._updates_root / "staged-manifest.json"
+        self._staged_sig = self._updates_root / "staged-manifest.json.sig"
         self._attempt_meta = self._updates_root / "last-attempt.json"
         self._current_version = current_version
         self._public_key_b64 = public_key_b64
@@ -215,7 +230,11 @@ class UploaderUpdateCoordinator:
         self._cancel_event = threading.Event()
         self._worker: threading.Thread | None = None
         self._session_cancelled = False
+        self._ready_to_apply = False
+        self._installing = False
         self._asset: UploaderInstallerAsset | None = None
+        self._manifest_bytes: bytes | None = None
+        self._sig_bytes: bytes | None = None
         self._installer_path: Path | None = None
         self._install_info: ManagedInstallInfo = ManagedInstallInfo(
             managed=False, reason="unchecked"
@@ -254,38 +273,42 @@ class UploaderUpdateCoordinator:
             return False
         return record.get("status") in {"launching", "failed"}
 
+    def set_window_ready(self) -> None:
+        with self._lock:
+            self._ready_to_apply = True
+
+    def _clear_staged_cache(self, installer_path: Path | None = None) -> None:
+        self._staged_manifest.unlink(missing_ok=True)
+        self._staged_sig.unlink(missing_ok=True)
+        if installer_path is not None:
+            installer_path.unlink(missing_ok=True)
+
     def _load_staged_if_valid(self) -> tuple[UploaderInstallerAsset, Path] | None:
-        meta = _read_json(self._staged_meta)
-        if not meta:
+        if not self._staged_manifest.is_file() or not self._staged_sig.is_file():
             return None
-        version = meta.get("version")
-        name = meta.get("name")
-        size = meta.get("size")
-        sha256 = meta.get("sha256")
-        if not all(isinstance(v, str) for v in (version, name, sha256)) or not isinstance(
-            size, int
-        ):
+        try:
+            manifest_bytes = self._staged_manifest.read_bytes()
+            sig_bytes = self._staged_sig.read_bytes()
+            from cs2dak.update_verify import verify_detached_signature
+
+            verify_detached_signature(manifest_bytes, sig_bytes, self._public_key_b64)
+            asset = parse_uploader_installer_manifest(
+                manifest_bytes,
+                current_version=self._current_version,
+                expected_platform="windows-x64",
+            )
+        except (OSError, UpdateVerificationError):
+            self._clear_staged_cache()
             return None
-        current = parse_stable_semver(self._current_version)
-        target = parse_stable_semver(version)
-        if current is None or target is None or compare_semver(target, current) <= 0:
-            self._staged_meta.unlink(missing_ok=True)
+        if asset is None:
+            self._clear_staged_cache()
             return None
-        path = updates_dir(self._updates_root) / name
+        path = updates_dir(self._updates_root) / asset.name
         if not path.is_file():
             return None
-        if path.stat().st_size != size or sha256_file(path).lower() != sha256.lower():
-            path.unlink(missing_ok=True)
-            self._staged_meta.unlink(missing_ok=True)
+        if path.stat().st_size != asset.size or sha256_file(path).lower() != asset.sha256.lower():
+            self._clear_staged_cache(path)
             return None
-        asset = UploaderInstallerAsset(
-            version=version,
-            name=name,
-            size=size,
-            sha256=sha256.lower(),
-            urls=(),
-            manifest_url=str(meta.get("manifestUrl", "")),
-        )
         return asset, path
 
     def check(self, *, ignore_loop_guard: bool = False) -> dict:
@@ -372,7 +395,7 @@ class UploaderUpdateCoordinator:
 
         deadline = time.monotonic() + self._check_budget_s
         try:
-            manifest_bytes, manifest_url = fetch_signed_manifest(
+            manifest_bytes, sig_bytes, manifest_url = fetch_signed_manifest(
                 self._manifest_pairs,
                 self._public_key_b64,
                 deadline=deadline,
@@ -397,6 +420,8 @@ class UploaderUpdateCoordinator:
 
         if asset is None:
             self._asset = None
+            self._manifest_bytes = None
+            self._sig_bytes = None
             self._installer_path = None
             return self._set_state(
                 status="up_to_date",
@@ -420,6 +445,8 @@ class UploaderUpdateCoordinator:
             )
 
         self._asset = asset
+        self._manifest_bytes = manifest_bytes
+        self._sig_bytes = sig_bytes
         self._installer_path = None
         return self._set_state(
             status="available",
@@ -434,9 +461,13 @@ class UploaderUpdateCoordinator:
 
     def download_and_prepare(self) -> dict:
         asset = self._asset
-        if asset is None:
+        manifest_bytes = self._manifest_bytes
+        sig_bytes = self._sig_bytes
+        if asset is None or manifest_bytes is None or sig_bytes is None:
             return self.snapshot()
-        self._cancel_event.clear()
+        with self._lock:
+            if self._session_cancelled:
+                return dict(self._state)
         self._set_state(
             status="downloading",
             targetVersion=asset.version,
@@ -473,53 +504,34 @@ class UploaderUpdateCoordinator:
                     canCancel=False,
                 )
             log_failure(log, exc, "update.download")
+            is_integrity = getattr(exc, "stage", "") == "update_download.integrity"
             return self._set_state(
                 status="failed",
-                errorCode="network",
-                message="更新包下载或校验失败，当前版本仍可继续使用。",
+                errorCode="authenticity" if is_integrity else "network",
+                message=(
+                    "更新包大小或 SHA-256 校验失败，已拒绝安装。"
+                    if is_integrity
+                    else "更新包下载失败，当前版本仍可继续使用。"
+                ),
                 canRetry=True,
                 canCancel=False,
             )
 
-        self._set_state(
-            status="verifying",
-            downloadedBytes=asset.size,
-            totalBytes=asset.size,
-            message="正在校验更新包…",
-            canCancel=False,
-        )
-        if not dest.is_file() or dest.stat().st_size != asset.size:
-            dest.unlink(missing_ok=True)
-            return self._set_state(
-                status="failed",
-                errorCode="authenticity",
-                message="更新包大小校验失败，已取消安装。",
-                canRetry=True,
-                canCancel=False,
-            )
-        if sha256_file(dest).lower() != asset.sha256.lower():
-            dest.unlink(missing_ok=True)
-            return self._set_state(
-                status="failed",
-                errorCode="authenticity",
-                message="更新包 SHA-256 校验失败，已取消安装。",
-                canRetry=True,
-                canCancel=False,
-            )
+        # Persist the exact signed manifest + .sig bytes so restarts re-verify
+        # from the built-in Ed25519 trust root instead of trusting plain JSON.
+        self._updates_root.mkdir(parents=True, exist_ok=True)
+        manifest_tmp = self._staged_manifest.with_suffix(".tmp")
+        sig_tmp = self._staged_sig.with_suffix(".tmp")
+        manifest_tmp.write_bytes(manifest_bytes)
+        sig_tmp.write_bytes(sig_bytes)
+        manifest_tmp.replace(self._staged_manifest)
+        sig_tmp.replace(self._staged_sig)
 
-        _write_json_atomic(
-            self._staged_meta,
-            {
-                "version": asset.version,
-                "name": asset.name,
-                "size": asset.size,
-                "sha256": asset.sha256,
-                "manifestUrl": asset.manifest_url,
-            },
-        )
         self._installer_path = dest
         return self._set_state(
             status="ready",
+            downloadedBytes=asset.size,
+            totalBytes=asset.size,
             errorCode="",
             message=f"更新 {asset.version} 已验证就绪，等待当前任务完成后安装…",
             canRetry=False,
@@ -527,35 +539,42 @@ class UploaderUpdateCoordinator:
         )
 
     def try_apply_if_idle(self) -> dict:
-        """Install the verified staged update only when the app confirms idle state."""
-        asset = self._asset
-        installer = self._installer_path
-        install_dir = self._install_info.install_dir
-        if (
-            asset is None
-            or installer is None
-            or not self._install_info.managed
-            or install_dir is None
-        ):
-            return self.snapshot()
-        if not self._is_idle():
-            return self._set_state(
-                status="ready",
-                message=f"更新 {asset.version} 已就绪，将在当前上传任务完成后自动安装。",
+        """Install the verified staged update once when host window & tasks are idle."""
+        with self._lock:
+            if self._installing or not self._ready_to_apply:
+                return dict(self._state)
+            asset = self._asset
+            installer = self._installer_path
+            install_dir = self._install_info.install_dir
+            if (
+                asset is None
+                or installer is None
+                or not self._install_info.managed
+                or install_dir is None
+            ):
+                return dict(self._state)
+            if not self._is_idle():
+                self._state.update(
+                    status="ready",
+                    message=f"更新 {asset.version} 已就绪，将在当前上传任务完成后自动安装。",
+                    canRetry=False,
+                    canCancel=False,
+                )
+                return dict(self._state)
+            self._installing = True
+            self._state.update(
+                status="draining",
+                message=f"正在等待任务收尾并启动安装器 {asset.version}…",
                 canRetry=False,
                 canCancel=False,
             )
 
-        self._set_state(
-            status="draining",
-            message=f"正在等待任务收尾并启动安装器 {asset.version}…",
-            canRetry=False,
-            canCancel=False,
-        )
         self._begin_drain()
         # Re-check right after entering drain so no task started concurrently slips through.
         if not self._is_idle():
             self._cancel_drain()
+            with self._lock:
+                self._installing = False
             return self._set_state(
                 status="ready",
                 message=f"检测到任务正在进行，更新 {asset.version} 将延后至空闲窗口安装。",
@@ -583,6 +602,8 @@ class UploaderUpdateCoordinator:
             self._launcher(args)
         except Exception as exc:  # noqa: BLE001 - keep existing app usable and preserve diagnostics
             self._cancel_drain()
+            with self._lock:
+                self._installing = False
             log_failure(log, exc, "update.launch")
             _write_json_atomic(
                 self._attempt_meta,

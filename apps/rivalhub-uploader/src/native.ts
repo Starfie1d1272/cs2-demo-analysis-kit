@@ -83,6 +83,8 @@ export interface NativeApi {
   check_update(): Promise<UpdateStatus>;
   cancel_update(): Promise<UpdateStatus>;
   retry_update(): Promise<UpdateStatus>;
+  open_update_download(): Promise<boolean>;
+  set_busy(busy: boolean): Promise<boolean>;
 }
 declare global {
   interface Window {
@@ -109,6 +111,8 @@ const nativeMethods: (keyof NativeApi)[] = [
   'check_update',
   'cancel_update',
   'retry_update',
+  'open_update_download',
+  'set_busy',
 ];
 export function nativeApiReady(api: Partial<NativeApi> | undefined): api is NativeApi {
   return nativeMethods.every((method) => typeof api?.[method] === 'function');

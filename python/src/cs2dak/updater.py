@@ -81,6 +81,7 @@ def _download_one(
     user_agent: str = "DAK-Studio-Updater",
     timeout_s: float = DOWNLOAD_TIMEOUT_S,
     cancel_event: threading.Event | None = None,
+    expected_size: int | None = None,
 ) -> None:
     received = 0
     req = urllib.request.Request(url, headers={"User-Agent": user_agent})
@@ -92,8 +93,10 @@ def _download_one(
                 block = resp.read(CHUNK)
                 if not block:
                     break
-                out.write(block)
                 received += len(block)
+                if expected_size is not None and received > expected_size:
+                    raise ValueError(f"下载超过签名声明大小（上限 {expected_size}）")
+                out.write(block)
                 if on_progress:
                     on_progress(received)
 
@@ -120,6 +123,7 @@ def download_with_fallback(
     if not url_list:
         raise UpdateError("没有可用下载地址")
     failures = UpdateError("所有镜像下载失败", "update_download")
+    integrity_failed = False
     for index, url in enumerate(url_list):
         if cancel_event is not None and cancel_event.is_set():
             raise UpdateError("下载已取消", "update_download.cancelled")
@@ -141,19 +145,27 @@ def download_with_fallback(
                 user_agent=user_agent,
                 timeout_s=per_request_timeout,
                 cancel_event=cancel_event,
+                expected_size=expected_size,
             )
             actual_size = part.stat().st_size
             if expected_size is not None and actual_size != expected_size:
+                integrity_failed = True
                 raise ValueError(f"大小不符（期望 {expected_size}，实际 {actual_size}）")
             if expected_sha256:
                 actual = sha256_file(part)
                 if actual.lower() != expected_sha256.lower():
+                    integrity_failed = True
                     raise ValueError("sha256 校验失败")
             part.replace(dest)
             return dest
         except UpdateError as exc:
             if cancel_event is not None and cancel_event.is_set():
                 raise
+            failures.add(index + 1, exc)
+            continue
+        except ValueError as exc:
+            if "超过签名声明大小" in str(exc):
+                integrity_failed = True
             failures.add(index + 1, exc)
             continue
         except Exception as exc:  # noqa: BLE001 - 任何失败都转移到下一个镜像
@@ -166,6 +178,8 @@ def download_with_fallback(
                 log_failure(
                     logging.getLogger("cs2dak.updater"), cleanup_error, "update_download.cleanup"
                 )
+    if integrity_failed:
+        failures.stage = "update_download.integrity"
     raise failures from None
 
 

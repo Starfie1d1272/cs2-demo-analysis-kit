@@ -42,7 +42,7 @@ from cs2dak.diagnostics import (
     sanitize_text,
 )
 from cs2dak.uploader_transport import UploaderTransport
-from cs2dak.uploader_update import UploaderUpdateCoordinator
+from cs2dak.uploader_update import OFFICIAL_RELEASE_PAGE, UploaderUpdateCoordinator
 
 SERVICE = "com.starfie1d.rivalhub-demo-uploader"
 PREFIX = "/api/integrations/dak"
@@ -102,6 +102,7 @@ class UploaderApi:
         self._cancel_event = threading.Event()
         self._export_threads: set[threading.Thread] = set()
         self._active_requests = 0
+        self._batch_busy = False
         self._draining = False
         self._origin = ""
         self._connection_rollback = None
@@ -117,7 +118,8 @@ class UploaderApi:
     def _is_idle(self) -> bool:
         with self._lock:
             return (
-                self._active_requests == 0
+                not self._batch_busy
+                and self._active_requests == 0
                 and not self._export_threads
                 and not any(job["state"] == "running" for job in self._jobs.values())
             )
@@ -135,9 +137,14 @@ class UploaderApi:
         if window is not None:
             threading.Timer(0.25, window.destroy).start()
 
-    def _maybe_apply_update(self) -> None:
-        if self._updater.snapshot().get("status") == "ready" and self._is_idle():
+    def set_busy(self, busy: bool) -> bool:
+        with self._lock:
+            if busy and self._draining:
+                return False
+            self._batch_busy = bool(busy)
+        if not busy and self._updater.snapshot().get("status") == "ready":
             self._updater.try_apply_if_idle()
+        return True
 
     def update_status(self) -> dict:
         return self._updater.snapshot()
@@ -153,6 +160,11 @@ class UploaderApi:
 
     def retry_update(self) -> dict:
         return self._updater.retry()
+
+    def open_update_download(self) -> bool:
+        if not webbrowser.open(OFFICIAL_RELEASE_PAGE):
+            raise RuntimeError("BROWSER_OPEN：无法打开浏览器，请手动访问 GitHub Releases 下载")
+        return True
 
     def connection(self) -> dict:
         if not self._metadata.exists():
@@ -398,7 +410,6 @@ class UploaderApi:
             finally:
                 with self._lock:
                     self._active_requests -= 1
-                self._maybe_apply_update()
         except (
             OSError,
             ValueError,
@@ -561,7 +572,6 @@ class UploaderApi:
             current = threading.current_thread()
             with self._lock:
                 self._export_threads.discard(current)
-            self._maybe_apply_update()
 
     def export_status(self, key: str) -> dict:
         return dict(self._jobs[key])
@@ -677,9 +687,6 @@ def main():
 
         stage = "startup.frontend"
         api = UploaderApi(userdata)
-        update_state = api._updater.check()
-        if update_state.get("status") in {"available", "ready"}:
-            api._updater.start_background_flow()
         web = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).parent
         page = web / "rivalhub_uploader_web" / "index.html"
         if not page.is_file():
@@ -694,7 +701,9 @@ def main():
             height=800,
             min_size=(820, 640),
         )
+        api._updater.set_window_ready()
         api._window.events.loaded += lambda: log.info("webview loaded")
+        api._updater.start_background_flow()
         stage = "startup.webview-start"
         webview.start(
             private_mode=True, **({"gui": "edgechromium"} if sys.platform == "win32" else {})

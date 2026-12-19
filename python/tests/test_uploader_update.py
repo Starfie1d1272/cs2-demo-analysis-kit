@@ -144,13 +144,14 @@ def test_fetch_signed_manifest_falls_back_within_pair_and_never_mixes():
         calls.append(req.full_url)
         return _FakeResponse(table[req.full_url])
 
-    got_bytes, got_url = fetch_signed_manifest(
+    got_bytes, got_sig, got_url = fetch_signed_manifest(
         [(r2_manifest, r2_sig), (gh_manifest, gh_sig)],
         public_b64,
         deadline=time.monotonic() + 5.0,
         opener=opener,
     )
     assert got_bytes == good_manifest
+    assert got_sig == good_sig
     assert got_url == gh_manifest
     assert calls == [r2_manifest, r2_sig, gh_manifest, gh_sig]
 
@@ -302,6 +303,17 @@ def test_detect_managed_install_distinguishes_managed_and_portable(tmp_path: Pat
     assert dev.managed is False
     assert dev.reason == "development"
 
+    rc = detect_managed_install(
+        userdata,
+        platform="win32",
+        frozen=True,
+        channel="rc",
+        executable=exe,
+        registry_reader=lambda: (str(install_dir), "0.8.14"),
+    )
+    assert rc.managed is False
+    assert rc.reason == "non_stable_channel"
+
 
 def test_build_inno_update_args_uses_safe_silent_relaunch_argv(tmp_path: Path):
     installer = tmp_path / "RivalHub-Demo-Uploader-Setup-0.9.0.exe"
@@ -371,7 +383,14 @@ def test_coordinator_respects_busy_state_launches_once_and_guards_loops(
 
     assert coord.check()["status"] == "available"
     assert coord.download_and_prepare()["status"] == "ready"
-    # Active task prevents launch
+    # Window not ready yet -> must NOT launch Inno
+    busy["active"] = False
+    assert coord.try_apply_if_idle()["status"] == "ready"
+    assert launched == []
+
+    # Active batch prevents launch even after window is ready
+    coord.set_window_ready()
+    busy["active"] = True
     assert coord.try_apply_if_idle()["status"] == "ready"
     assert launched == []
     assert exited == []
@@ -383,6 +402,10 @@ def test_coordinator_respects_busy_state_launches_once_and_guards_loops(
     assert "/DAK_UPDATE_RELAUNCH=1" in launched[0]
     assert drained == ["begin"]
     assert exited == [True]
+
+    # Duplicate apply call is a no-op (single executor guard)
+    coord.try_apply_if_idle()
+    assert len(launched) == 1
 
     # Restarting at same old version triggers anti-loop guard instead of infinite relaunch
     coord2 = UploaderUpdateCoordinator(
@@ -460,9 +483,104 @@ def test_drain_blocks_new_export_and_evidence_submission(tmp_path: Path):
     try:
         with pytest.raises(RuntimeError, match="更新"):
             api.start_export("abc")
+        assert api.set_busy(True) is False
         res = api.request("/evidence", "POST", {"x": 1})
         assert res["status"] == 409
         assert res["body"]["error"]["code"] == "UPDATE_IN_PROGRESS"
         assert threading.current_thread().is_alive()
     finally:
         api.close()
+
+
+def test_cached_staged_manifest_is_reverified_on_restart(tmp_path: Path, monkeypatch):
+    private, public_b64 = _keypair()
+    installer_bytes = b"installer-ok"
+    installer_sha = hashlib.sha256(installer_bytes).hexdigest()
+    manifest = _manifest_bytes("0.9.0", size=len(installer_bytes), sha256=installer_sha)
+    sig = _sign(private, manifest)
+    install_dir = tmp_path / "app"
+    userdata = tmp_path / "userdata"
+    manifest_url = "https://dakupdate.starfie1d.top/releases/uploader/latest.json"
+
+    def opener(req, timeout):
+        return _FakeResponse(sig if req.full_url.endswith(".sig") else manifest)
+
+    def fake_download(urls, dest, **kwargs):
+        dest.write_bytes(installer_bytes)
+        return dest
+
+    monkeypatch.setattr("cs2dak.uploader_update.download_with_fallback", fake_download)
+    coord = UploaderUpdateCoordinator(
+        userdata,
+        current_version="0.8.14",
+        public_key_b64=public_b64,
+        manifest_pairs=[(manifest_url, manifest_url + ".sig")],
+        install_detector=lambda: ManagedInstallInfo(
+            managed=True, reason="inno_managed", install_dir=install_dir, installed_version="0.8.14"
+        ),
+        opener=opener,
+        platform="win32",
+    )
+    assert coord.check()["status"] == "available"
+    assert coord.download_and_prepare()["status"] == "ready"
+    assert (userdata / "updates" / "staged-manifest.json").is_file()
+    assert (userdata / "updates" / "staged-manifest.json.sig").is_file()
+
+    # Tamper cached manifest -> restart MUST reject cache and clear it
+    (userdata / "updates" / "staged-manifest.json").write_bytes(
+        manifest.replace(b"0.9.0", b"0.9.1")
+    )
+    coord2 = UploaderUpdateCoordinator(
+        userdata,
+        current_version="0.8.14",
+        public_key_b64=public_b64,
+        manifest_pairs=[(manifest_url, manifest_url + ".sig")],
+        install_detector=lambda: ManagedInstallInfo(
+            managed=True, reason="inno_managed", install_dir=install_dir, installed_version="0.8.14"
+        ),
+        opener=lambda req, timeout: (_ for _ in ()).throw(
+            urllib.error.URLError(socket.gaierror("offline"))
+        ),
+        platform="win32",
+    )
+    res = coord2.check()
+    assert res["status"] == "failed"
+    assert res["errorCode"] == "offline"
+    assert not (userdata / "updates" / "staged-manifest.json").exists()
+    assert not (userdata / "updates" / "staged-manifest.json.sig").exists()
+
+
+def test_cancel_before_download_is_not_overwritten(tmp_path: Path):
+    private, public_b64 = _keypair()
+    manifest = _manifest_bytes("0.9.0")
+    sig = _sign(private, manifest)
+    manifest_url = "https://dakupdate.starfie1d.top/releases/uploader/latest.json"
+    coord = UploaderUpdateCoordinator(
+        tmp_path / "userdata",
+        current_version="0.8.14",
+        public_key_b64=public_b64,
+        manifest_pairs=[(manifest_url, manifest_url + ".sig")],
+        install_detector=lambda: ManagedInstallInfo(
+            managed=True,
+            reason="inno_managed",
+            install_dir=tmp_path / "app",
+            installed_version="0.8.14",
+        ),
+        opener=lambda req, timeout: _FakeResponse(
+            sig if req.full_url.endswith(".sig") else manifest
+        ),
+        platform="win32",
+    )
+    assert coord.check()["status"] == "available"
+    assert coord.cancel()["status"] == "cancelled"
+    assert coord.download_and_prepare()["status"] == "cancelled"
+
+
+def test_set_busy_blocks_update_handoff_until_batch_finishes(tmp_path: Path):
+    api = UploaderApi(tmp_path)
+    assert api._is_idle() is True
+    assert api.set_busy(True) is True
+    assert api._is_idle() is False
+    assert api.set_busy(False) is True
+    assert api._is_idle() is True
+    api.close()

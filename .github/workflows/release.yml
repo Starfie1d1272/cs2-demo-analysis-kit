@@ -28,8 +28,6 @@ on:
         required: true
       R2_BUCKET:
         required: true
-      UPLOADER_UPDATE_SIGNING_KEY:
-        required: true
 
 permissions:
   contents: read
@@ -51,6 +49,7 @@ jobs:
     name: Publish stable desktop release
     needs: build
     runs-on: ubuntu-latest
+    environment: desktop-release
     permissions:
       contents: write
     env:
@@ -165,8 +164,10 @@ jobs:
         env:
           UPLOADER_UPDATE_SIGNING_KEY: ${{ secrets.UPLOADER_UPDATE_SIGNING_KEY }}
         run: |
+          client_pubkey="$(uv run --project python --frozen python -c 'from cs2dak.uploader_update import UPLOADER_MANIFEST_PUBLIC_KEY; print(UPLOADER_MANIFEST_PUBLIC_KEY)')"
           uv run --project python --frozen python scripts/sign-update-manifest.py \
-            dist/uploader-manifest.json dist/uploader-manifest.json.sig
+            dist/uploader-manifest.json dist/uploader-manifest.json.sig \
+            --verify-public-key "$client_pubkey"
 
       - name: Upload and verify versioned R2 assets
         env:
@@ -298,7 +299,7 @@ jobs:
         run: |
           version="${RELEASE_TAG#v}"
           mkdir -p "$RUNNER_TEMP/r2" "$RUNNER_TEMP/gh"
-          for name in "DAK-Studio-Setup-${version}.exe" install-manifest.json uploader-manifest.json uploader-manifest.json.sig latest-v2.json; do
+          for name in "DAK-Studio-Setup-${version}.exe" "RivalHub-Demo-Uploader-Setup-${version}.exe" install-manifest.json uploader-manifest.json uploader-manifest.json.sig latest-v2.json; do
             curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/$RELEASE_TAG/$name" -o "$RUNNER_TEMP/r2/$name"
             curl -fsSL --retry 5 --retry-all-errors \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$name" -o "$RUNNER_TEMP/gh/$name"
