@@ -11,13 +11,13 @@ import type { WorkspaceReplayRound } from './models/workspace.js';
 export { STANDARD_BOMB_SECONDS, STANDARD_ROUND_SECONDS, formatClockSeconds };
 
 export type ReplayClockPhase = 'freeze' | 'round' | 'bomb' | 'round-end';
+export type ReplayClockMode = 'cursor' | 'event';
 export type { ReplayClockDurationSource };
 
 export interface ReplayClockRound {
   freezeEndTick: number;
   officialEndTick?: number;
   targetEndTick?: number;
-  endReason?: string;
   bomb: {
     plantTick: number;
     defuseTick: number | null;
@@ -33,38 +33,21 @@ export interface ReplayClockState {
   durationSource: ReplayClockDurationSource | null;
 }
 
-export type TimelineFactDetailInput =
-  | {
-      kind: 'kill';
-      killerName: string | null;
-      victimName: string;
-    }
-  | {
-      kind: 'bomb';
-      action: string;
-      actorName: string | null;
-      site: 'a' | 'b' | null;
-    }
-  | {
-      kind: 'grenade';
-      grenadeType: string;
-      throwerName: string;
-    }
-  | {
-      kind: 'round-end';
-      winnerSide: Side;
-      endReason: string;
-    };
-
-export interface TimelineFactInput {
+interface BaseTimelineFactInput {
   id: string;
   roundNumber: number;
   tick: number;
   timeSeconds: number;
-  type: TimelineEvent['type'];
   teamKey: TeamKey | null;
-  detail: TimelineFactDetailInput;
 }
+
+export type TimelineFactLabelInput =
+  | { type: 'kill'; detail: { killerName: string | null; victimName: string } }
+  | { type: 'bomb'; detail: { action: string; actorName: string | null; site: 'a' | 'b' | null } }
+  | { type: 'grenade'; detail: { grenadeType: string; throwerName: string } }
+  | { type: 'round-end'; detail: { winnerSide: Side; endReason: string } };
+
+export type TimelineFactInput = BaseTimelineFactInput & TimelineFactLabelInput;
 
 function safeClockTickrate(tickrate: number): number {
   return Number.isFinite(tickrate) && tickrate > 0 ? tickrate : 64;
@@ -74,21 +57,38 @@ function roundClockSeconds(seconds: number): number {
   return Math.round(seconds * 100) / 100;
 }
 
+function isPastBoundary(currentTick: number, boundaryTick: number, mode: ReplayClockMode): boolean {
+  return mode === 'event' ? currentTick > boundaryTick : currentTick >= boundaryTick;
+}
+
+function observedBombResolutionTick(bomb: ReplayClockRound['bomb']): number | null {
+  if (!bomb) return null;
+  const candidates = [bomb.defuseTick, bomb.explodeTick].filter(
+    (tick): tick is number => tick != null && Number.isFinite(tick) && tick >= bomb.plantTick,
+  );
+  return candidates.length > 0 ? Math.min(...candidates) : null;
+}
+
 /**
- * Derive match clock state for a tick using observed round/bomb events first:
+ * Derive match clock state for a tick using observed round/bomb boundaries:
+ * - `mode: 'cursor'` (default, replay scrubber): transitions to `round-end` at `>=` the end boundary.
+ * - `mode: 'event'` (timeline / duels): transitions to `round-end` strictly at `>`, preserving
+ *   the clock on decisive same-tick kills, defusals, and explosions.
  * - Freeze phase: no countdown (`secondsRemaining: null`, `durationSource: null`).
- * - Post-round (`currentTick >= officialEndTick`): observed transition window toward `targetEndTick`.
+ * - Post-round: observed transition window toward `targetEndTick` (or `0` when omitted).
+ *   When `officialEndTick` is absent on legacy models, a valid `defuseTick`/`explodeTick`
+ *   also closes the active bomb phase.
  * - Bomb phase (`currentTick >= plantTick`): observed `explodeTick - plantTick` when available;
  *   otherwise explicit standard C4 approximation (`STANDARD_BOMB_SECONDS`, `durationSource: 'standard'`).
- *   Early defusal / elimination ticks are never treated as total fuse duration.
- * - Active round phase: observed `officialEndTick - freezeEndTick` only when `endReason === 'time_ran_out'`;
- *   otherwise explicit standard round approximation (`STANDARD_ROUND_SECONDS`, `durationSource: 'standard'`).
- *   Early elimination durations are never confused with the round countdown timer.
+ *   Early defusal ticks are never treated as total fuse duration.
+ * - Active round phase: always uses `STANDARD_ROUND_SECONDS` (`durationSource: 'standard'`) because
+ *   current v3 ZIP exports omit `mp_roundtime` and map unknown end reasons to `time_ran_out`.
  */
 export function deriveReplayClock(
   round: ReplayClockRound,
   currentTick: number,
   tickrate: number,
+  mode: ReplayClockMode = 'cursor',
 ): ReplayClockState {
   const safeTickrate = safeClockTickrate(tickrate);
   if (currentTick < round.freezeEndTick) {
@@ -101,15 +101,16 @@ export function deriveReplayClock(
     };
   }
 
-  if (
-    round.officialEndTick != null &&
-    Number.isFinite(round.officialEndTick) &&
-    currentTick >= round.officialEndTick
-  ) {
+  const officialEndTick =
+    round.officialEndTick != null && Number.isFinite(round.officialEndTick)
+      ? round.officialEndTick
+      : null;
+  const endBoundaryTick = officialEndTick ?? observedBombResolutionTick(round.bomb);
+  if (endBoundaryTick != null && isPastBoundary(currentTick, endBoundaryTick, mode)) {
     const endTick =
       round.targetEndTick != null && Number.isFinite(round.targetEndTick)
         ? round.targetEndTick
-        : round.officialEndTick;
+        : endBoundaryTick;
     const secondsRemaining = Math.max(0, (endTick - currentTick) / safeTickrate);
     return {
       phase: 'round-end',
@@ -141,26 +142,18 @@ export function deriveReplayClock(
     };
   }
 
-  const hasObservedRoundTimeout =
-    round.endReason === 'time_ran_out' &&
-    round.officialEndTick != null &&
-    Number.isFinite(round.officialEndTick) &&
-    round.officialEndTick >= round.freezeEndTick;
-  const roundDuration = hasObservedRoundTimeout
-    ? (round.officialEndTick! - round.freezeEndTick) / safeTickrate
-    : STANDARD_ROUND_SECONDS;
   const secondsRemaining = remainingRoundSeconds(
     currentTick,
     round.freezeEndTick,
     safeTickrate,
-    roundDuration,
+    STANDARD_ROUND_SECONDS,
   );
   return {
     phase: 'round',
     label: '回合',
     secondsRemaining,
     display: formatClockSeconds(secondsRemaining),
-    durationSource: hasObservedRoundTimeout ? 'observed' : 'standard',
+    durationSource: 'standard',
   };
 }
 
@@ -195,21 +188,21 @@ const END_REASON_LABELS: Record<string, string> = {
   time_ran_out: '时间耗尽',
 };
 
-export function formatTimelineEventLabel(detail: TimelineFactDetailInput): string {
-  switch (detail.kind) {
+export function formatTimelineEventLabel(fact: TimelineFactLabelInput): string {
+  switch (fact.type) {
     case 'kill':
-      return `${detail.killerName ?? '环境'} 击杀 ${detail.victimName}`;
+      return `${fact.detail.killerName ?? '环境'} 击杀 ${fact.detail.victimName}`;
     case 'bomb': {
-      const actor = detail.actorName ?? '未知选手';
-      return `${actor} ${BOMB_ACTION_LABELS[detail.action] ?? detail.action}`;
+      const actor = fact.detail.actorName ?? '未知选手';
+      return `${actor} ${BOMB_ACTION_LABELS[fact.detail.action] ?? fact.detail.action}`;
     }
     case 'grenade': {
-      const normalized = detail.grenadeType.toLowerCase().replace(/^weapon_/, '');
-      return `${detail.throwerName} 投掷${GRENADE_LABELS[normalized] ?? detail.grenadeType}`;
+      const normalized = fact.detail.grenadeType.toLowerCase().replace(/^weapon_/, '');
+      return `${fact.detail.throwerName} ${GRENADE_LABELS[normalized] ?? fact.detail.grenadeType}生效`;
     }
     case 'round-end': {
-      const side = detail.winnerSide === 't' ? '进攻方' : '防守方';
-      return `${side}获胜 · ${END_REASON_LABELS[detail.endReason] ?? detail.endReason}`;
+      const side = fact.detail.winnerSide === 't' ? '进攻方' : '防守方';
+      return `${side}获胜 · ${END_REASON_LABELS[fact.detail.endReason] ?? fact.detail.endReason}`;
     }
   }
 }
@@ -220,7 +213,7 @@ export function projectTimelineEvents(
   tickrate: number,
 ): TimelineEvent[] {
   return facts.map((fact) => {
-    const label = formatTimelineEventLabel(fact.detail);
+    const label = formatTimelineEventLabel(fact);
     if (fact.type === 'round-end') {
       return {
         id: fact.id,
@@ -254,7 +247,7 @@ export function projectTimelineEvents(
       };
     }
 
-    const state = deriveReplayClock(roundClock, fact.tick, tickrate);
+    const state = deriveReplayClock(roundClock, fact.tick, tickrate, 'event');
     const clockLabel =
       state.phase === 'round-end' ? '结束' : state.phase === 'freeze' ? '准备' : state.display;
     return {

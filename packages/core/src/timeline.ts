@@ -2,6 +2,37 @@ import type { DemoPackage, EconomyPoint, HeatmapPoint, TimelineFact } from '@cs2
 import { round } from './utils.js';
 import { createResolverFromPackage } from './resolve.js';
 
+export interface RoundBombLifecycle {
+  plant: DemoPackage['bombs'][number];
+  defuseTick: number | null;
+  explodeTick: number | null;
+}
+
+/**
+ * Canonical C4 lifecycle matcher for a single round.
+ * Sorts bomb events by tick before matching the first plant and its subsequent
+ * defuse/explosion. Pass `maxPlantTick` (e.g. `round.endTick`) for in-round
+ * tactical consumers so post-round plants are excluded.
+ */
+export function selectRoundBombLifecycle(
+  events: readonly DemoPackage['bombs'][number][],
+  maxPlantTick?: number,
+): RoundBombLifecycle | null {
+  const sorted = [...events].sort((a, b) => a.tick - b.tick);
+  const plant = sorted.find(
+    (event) =>
+      event.type === 'planted' && (maxPlantTick === undefined || event.tick <= maxPlantTick),
+  );
+  if (!plant) return null;
+  return {
+    plant,
+    defuseTick:
+      sorted.find((event) => event.type === 'defused' && event.tick >= plant.tick)?.tick ?? null,
+    explodeTick:
+      sorted.find((event) => event.type === 'exploded' && event.tick >= plant.tick)?.tick ?? null,
+  };
+}
+
 export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
   const resolver = createResolverFromPackage(pkg);
   const roundsByNumber = new Map(pkg.rounds.map((row) => [row.roundNumber, row]));
@@ -19,7 +50,6 @@ export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
       type: 'kill',
       teamKey: killer?.teamKey ?? null,
       detail: {
-        kind: 'kill',
         killerName: killer?.name ?? null,
         victimName: victim.name,
       },
@@ -36,7 +66,6 @@ export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
       type: 'bomb',
       teamKey: actor?.teamKey ?? null,
       detail: {
-        kind: 'bomb',
         action: bomb.type,
         actorName: actor?.name ?? null,
         site: bomb.site,
@@ -59,7 +88,6 @@ export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
       type: 'grenade',
       teamKey: thrower.teamKey,
       detail: {
-        kind: 'grenade',
         grenadeType: grenade.grenade,
         throwerName: thrower.name,
       },
@@ -79,7 +107,6 @@ export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
     type: 'round-end',
     teamKey: roundRow.winnerTeamKey,
     detail: {
-      kind: 'round-end',
       winnerSide: roundRow.winnerSide,
       endReason: roundRow.endReason,
     },

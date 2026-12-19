@@ -32,6 +32,7 @@ import {
   aggregatePlayerRoundPerformanceFacts,
   assertPlayerRoundPerformanceFacts,
   deriveKillTrades,
+  selectRoundBombLifecycle,
   type PlayerRoundPerformanceFacts,
 } from '@cs2dak/core';
 import { buildMatchBuyQuality } from './insights.js';
@@ -925,7 +926,6 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
       tickStep: roundRow.tickStep,
       frameCount: roundRow.frameCount,
       officialEndTick,
-      endReason: sourceRound?.endReason,
       targetEndTick,
       kills: buildRoundKills(pkg, killsByRound.get(roundRow.roundNumber) ?? [], tradeKills),
       shots: shotsByRound.get(roundRow.roundNumber) ?? [],
@@ -1082,18 +1082,15 @@ function normalizeHeldGrenades(value: unknown): WorkspaceReplayLoadout['grenades
 
 /** 从 bombs.json 取该回合 C4 锚点：plant 位置定格，defuse/explode 决定终态。 */
 function buildRoundBomb(events: DemoPackage['bombs']): WorkspaceReplayRound['bomb'] {
-  const sorted = [...events].sort((a, b) => a.tick - b.tick);
-  const plant = sorted.find((event) => event.type === 'planted');
-  if (!plant) return null;
+  const lifecycle = selectRoundBombLifecycle(events);
+  if (!lifecycle) return null;
   return {
-    plantTick: plant.tick,
-    x: plant.position.x,
-    y: plant.position.y,
-    z: plant.position.z,
-    defuseTick:
-      sorted.find((event) => event.type === 'defused' && event.tick >= plant.tick)?.tick ?? null,
-    explodeTick:
-      sorted.find((event) => event.type === 'exploded' && event.tick >= plant.tick)?.tick ?? null,
+    plantTick: lifecycle.plant.tick,
+    x: lifecycle.plant.position.x,
+    y: lifecycle.plant.position.y,
+    z: lifecycle.plant.position.z,
+    defuseTick: lifecycle.defuseTick,
+    explodeTick: lifecycle.explodeTick,
   };
 }
 

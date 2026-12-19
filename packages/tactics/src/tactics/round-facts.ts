@@ -25,10 +25,14 @@ import {
   replayTickAt,
   type ReplayRoundContext,
 } from './replay-round-context.js';
-import { buildPlayerRoundPerformanceFacts, type PlayerRoundPerformanceFacts } from '@cs2dak/core';
+import {
+  buildPlayerRoundPerformanceFacts,
+  selectRoundBombLifecycle,
+  type PlayerRoundPerformanceFacts,
+} from '@cs2dak/core';
 import type { OpeningPattern, OpeningPressureEvent, TacticalFrameSample } from './types.js';
 
-export const TACTICAL_FACT_VERSION = 10;
+export const TACTICAL_FACT_VERSION = 11;
 export type ExecuteBucket = 'rush' | 'fast' | 'mid' | 'late';
 
 export interface SiteEntryOccurrence {
@@ -119,25 +123,9 @@ function locateGrid(grid: CalloutGrid | null, point: Vec3) {
   return calloutNear(grid, point, { horizontalRadius: 20, verticalRadius: 40 });
 }
 
-function roundDurationSecondsFor(round: DemoPackage['rounds'][number], tickrate: number): number {
-  if (
-    round.endReason === 'time_ran_out' &&
-    Number.isFinite(round.endTick) &&
-    round.endTick >= round.freezeEndTick
-  ) {
-    return (round.endTick - round.freezeEndTick) / tickrate;
-  }
-  return STANDARD_ROUND_SECONDS;
-}
-
 function remainSecAt(tick: number, round: DemoPackage['rounds'][number], tickrate: number): number {
   return Math.round(
-    remainingRoundSeconds(
-      tick,
-      round.freezeEndTick,
-      tickrate,
-      roundDurationSecondsFor(round, tickrate),
-    ),
+    remainingRoundSeconds(tick, round.freezeEndTick, tickrate, STANDARD_ROUND_SECONDS),
   );
 }
 
@@ -289,12 +277,11 @@ function plantFor(
   round: DemoPackage['rounds'][number],
   tickrate: number,
 ): TacticalPlantFact | null {
-  const plant = pkg.bombs.find(
-    (event) =>
-      event.roundNumber === round.roundNumber &&
-      event.type === 'planted' &&
-      (event.site === 'a' || event.site === 'b'),
+  const lifecycle = selectRoundBombLifecycle(
+    pkg.bombs.filter((event) => event.roundNumber === round.roundNumber),
+    round.endTick,
   );
+  const plant = lifecycle?.plant;
   if (!plant || (plant.site !== 'a' && plant.site !== 'b')) return null;
   return {
     site: plant.site,

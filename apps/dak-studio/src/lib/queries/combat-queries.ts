@@ -17,7 +17,7 @@ const SMALL_CACHE_LIMIT = 3;
 
 const duelInsightsCache = createAnalysisBucket<DuelInsightsModel>();
 /** 对枪实验室：DuelInsights 是 LOS-heavy 派生模型，持久化后反复切页不再重跑 tri 判定。 */
-const DUEL_CACHE_VER = 4;
+const DUEL_CACHE_VER = 5;
 export function getDuelInsights(
   entries: StudioDemoEntry[],
   identity?: IdentityOptions,

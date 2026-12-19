@@ -1,6 +1,6 @@
-import type { DemoPackage } from '@cs2dak/contract';
+import { timelineFactSchema, type DemoPackage } from '@cs2dak/contract';
 import { describe, expect, it } from 'vitest';
-import { buildTimeline } from './timeline.js';
+import { buildTimeline, selectRoundBombLifecycle } from './timeline.js';
 
 function createMinimalPackage(): DemoPackage {
   return {
@@ -117,7 +117,7 @@ describe('buildTimeline', () => {
         timeSeconds: 7,
         type: 'grenade',
         teamKey: 'teamB',
-        detail: { kind: 'grenade', grenadeType: 'incendiary', throwerName: 'Bob' },
+        detail: { grenadeType: 'incendiary', throwerName: 'Bob' },
       },
       {
         id: 'bomb-0',
@@ -126,7 +126,7 @@ describe('buildTimeline', () => {
         timeSeconds: 10,
         type: 'bomb',
         teamKey: null,
-        detail: { kind: 'bomb', action: 'dropped', actorName: null, site: null },
+        detail: { action: 'dropped', actorName: null, site: null },
       },
       {
         id: 'kill-0',
@@ -135,7 +135,7 @@ describe('buildTimeline', () => {
         timeSeconds: 10,
         type: 'kill',
         teamKey: null,
-        detail: { kind: 'kill', killerName: null, victimName: 'Alice' },
+        detail: { killerName: null, victimName: 'Alice' },
       },
       {
         id: 'round-end-1',
@@ -144,9 +144,49 @@ describe('buildTimeline', () => {
         timeSeconds: 115,
         type: 'round-end',
         teamKey: 'teamB',
-        detail: { kind: 'round-end', winnerSide: 'ct', endReason: 'time_ran_out' },
+        detail: { winnerSide: 'ct', endReason: 'time_ran_out' },
       },
     ]);
+    for (const fact of facts) {
+      expect(timelineFactSchema.parse(fact)).toEqual(fact);
+    }
     expect(/[\u4e00-\u9fff]/.test(JSON.stringify(facts))).toBe(false);
+  });
+
+  it('rejects contradictory type and detail combinations in timelineFactSchema', () => {
+    const result = timelineFactSchema.safeParse({
+      id: 'bad-1',
+      roundNumber: 1,
+      tick: 1000,
+      timeSeconds: 0,
+      type: 'round-end',
+      teamKey: 'teamA',
+      detail: { killerName: 'A', victimName: 'B' },
+    });
+    expect(result.success).toBe(false);
+  });
+});
+
+describe('selectRoundBombLifecycle', () => {
+  const pos = { x: 0, y: 0, z: 0 };
+
+  it('sorts events before matching plant, defuse, and explode ticks', () => {
+    const lifecycle = selectRoundBombLifecycle([
+      { roundNumber: 1, tick: 3000, type: 'exploded', site: 'a', actorIndex: null, position: pos },
+      { roundNumber: 1, tick: 500, type: 'defused', site: 'a', actorIndex: 1, position: pos },
+      { roundNumber: 1, tick: 1000, type: 'planted', site: 'a', actorIndex: 0, position: pos },
+    ]);
+
+    expect(lifecycle?.plant.tick).toBe(1000);
+    expect(lifecycle?.defuseTick).toBeNull();
+    expect(lifecycle?.explodeTick).toBe(3000);
+  });
+
+  it('excludes post-round plants when maxPlantTick is provided', () => {
+    const lifecycle = selectRoundBombLifecycle(
+      [{ roundNumber: 13, tick: 5133, type: 'planted', site: 'a', actorIndex: 0, position: pos }],
+      5000,
+    );
+    expect(lifecycle).toBeNull();
   });
 });

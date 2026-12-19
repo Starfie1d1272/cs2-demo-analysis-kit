@@ -16,6 +16,7 @@ import {
   buildTimeline,
   buildEconomy,
   buildHeatmap,
+  selectRoundBombLifecycle,
   CORE_ANALYSIS_VERSION,
   type PlayerRoundPerformanceFacts,
 } from '@cs2dak/core';
@@ -157,23 +158,15 @@ function buildRoundClocks(pkg: DemoPackage): Map<number, Omit<ReplayClockRound, 
   }
   const clocks = new Map<number, Omit<ReplayClockRound, 'targetEndTick'>>();
   for (const roundRow of pkg.rounds) {
-    const sorted = [...(bombsByRound.get(roundRow.roundNumber) ?? [])].sort(
-      (a, b) => a.tick - b.tick,
-    );
-    const plant = sorted.find((event) => event.type === 'planted');
+    const lifecycle = selectRoundBombLifecycle(bombsByRound.get(roundRow.roundNumber) ?? []);
     clocks.set(roundRow.roundNumber, {
       freezeEndTick: roundRow.freezeEndTick,
       officialEndTick: roundRow.endTick,
-      endReason: roundRow.endReason,
-      bomb: plant
+      bomb: lifecycle
         ? {
-            plantTick: plant.tick,
-            defuseTick:
-              sorted.find((event) => event.type === 'defused' && event.tick >= plant.tick)?.tick ??
-              null,
-            explodeTick:
-              sorted.find((event) => event.type === 'exploded' && event.tick >= plant.tick)?.tick ??
-              null,
+            plantTick: lifecycle.plant.tick,
+            defuseTick: lifecycle.defuseTick,
+            explodeTick: lifecycle.explodeTick,
           }
         : null,
     });

@@ -16,7 +16,6 @@ describe('deriveReplayClock', () => {
     const round: ReplayClockRound = {
       freezeEndTick: 1000,
       officialEndTick: 1000 + 70 * TICKRATE,
-      endReason: 'ct_win',
       bomb: null,
     };
 
@@ -29,34 +28,28 @@ describe('deriveReplayClock', () => {
     });
   });
 
-  it('uses observed round duration when endReason is time_ran_out', () => {
-    const round: ReplayClockRound = {
+  it('always uses standard round countdown instead of short or ambiguous round durations', () => {
+    // Covers both early eliminations and cs2df's overloaded `time_ran_out` fallback (e.g. 10s draw/unknown).
+    const shortRound: ReplayClockRound = {
       freezeEndTick: 1000,
-      officialEndTick: 1000 + 90 * TICKRATE,
-      endReason: 'time_ran_out',
+      officialEndTick: 1000 + 10 * TICKRATE,
       bomb: null,
     };
 
-    const state = deriveReplayClock(round, 1000 + 15 * TICKRATE, TICKRATE);
-    expect(state).toEqual({
+    expect(deriveReplayClock(shortRound, 1000, TICKRATE)).toEqual({
       phase: 'round',
       label: '回合',
-      secondsRemaining: 75,
-      display: '1:15',
-      durationSource: 'observed',
+      secondsRemaining: STANDARD_ROUND_SECONDS,
+      display: '1:55',
+      durationSource: 'standard',
     });
-  });
 
-  it('uses standard approximation instead of early-elimination actual duration', () => {
-    const round: ReplayClockRound = {
+    const normalRound: ReplayClockRound = {
       freezeEndTick: 1000,
-      officialEndTick: 1000 + 20 * TICKRATE,
-      endReason: 'ct_win',
+      officialEndTick: 1000 + 71 * TICKRATE,
       bomb: null,
     };
-
-    const state = deriveReplayClock(round, 1000 + 10 * TICKRATE, TICKRATE);
-    expect(state).toEqual({
+    expect(deriveReplayClock(normalRound, 1000 + 10 * TICKRATE, TICKRATE)).toEqual({
       phase: 'round',
       label: '回合',
       secondsRemaining: STANDARD_ROUND_SECONDS - 10,
@@ -65,16 +58,30 @@ describe('deriveReplayClock', () => {
     });
   });
 
-  it('falls back to standard round countdown when endReason or officialEndTick is missing', () => {
+  it('distinguishes cursor mode (>= end) from event mode (> end) on decisive end-tick events', () => {
+    const endTick = 1000 + 71 * TICKRATE;
     const round: ReplayClockRound = {
       freezeEndTick: 1000,
+      officialEndTick: endTick,
+      targetEndTick: endTick + 5 * TICKRATE,
       bomb: null,
     };
 
-    const state = deriveReplayClock(round, 1000 + 5 * TICKRATE, TICKRATE);
-    expect(state.phase).toBe('round');
-    expect(state.secondsRemaining).toBe(STANDARD_ROUND_SECONDS - 5);
-    expect(state.durationSource).toBe('standard');
+    expect(deriveReplayClock(round, endTick, TICKRATE, 'cursor')).toEqual({
+      phase: 'round-end',
+      label: '下一回合',
+      secondsRemaining: 5,
+      display: '0:05',
+      durationSource: 'observed',
+    });
+
+    expect(deriveReplayClock(round, endTick, TICKRATE, 'event')).toEqual({
+      phase: 'round',
+      label: '回合',
+      secondsRemaining: STANDARD_ROUND_SECONDS - 71,
+      display: '0:44',
+      durationSource: 'standard',
+    });
   });
 
   it('uses observed bomb fuse duration when explodeTick is valid', () => {
@@ -83,12 +90,10 @@ describe('deriveReplayClock', () => {
     const round: ReplayClockRound = {
       freezeEndTick: 1000,
       officialEndTick: explodeTick,
-      endReason: 'target_bombed',
       bomb: { plantTick, defuseTick: null, explodeTick },
     };
 
-    const state = deriveReplayClock(round, plantTick + 10 * TICKRATE, TICKRATE);
-    expect(state).toEqual({
+    expect(deriveReplayClock(round, plantTick + 10 * TICKRATE, TICKRATE)).toEqual({
       phase: 'bomb',
       label: 'C4',
       secondsRemaining: 31,
@@ -103,16 +108,34 @@ describe('deriveReplayClock', () => {
     const round: ReplayClockRound = {
       freezeEndTick: 1000,
       officialEndTick: defuseTick,
-      endReason: 'bomb_defused',
       bomb: { plantTick, defuseTick, explodeTick: null },
     };
 
-    const state = deriveReplayClock(round, plantTick + 10 * TICKRATE, TICKRATE);
-    expect(state).toEqual({
+    expect(deriveReplayClock(round, plantTick + 10 * TICKRATE, TICKRATE)).toEqual({
       phase: 'bomb',
       label: 'C4',
       secondsRemaining: STANDARD_BOMB_SECONDS - 10,
       display: '0:30',
+      durationSource: 'standard',
+    });
+  });
+
+  it('ends active bomb phase on defuseTick even when legacy model lacks officialEndTick', () => {
+    const plantTick = 1000 + 60 * TICKRATE;
+    const defuseTick = plantTick + 10 * TICKRATE;
+    const round: ReplayClockRound = {
+      freezeEndTick: 1000,
+      bomb: { plantTick, defuseTick, explodeTick: null },
+    };
+
+    expect(deriveReplayClock(round, defuseTick + TICKRATE, TICKRATE, 'cursor')).toMatchObject({
+      phase: 'round-end',
+      secondsRemaining: 0,
+      durationSource: 'observed',
+    });
+    expect(deriveReplayClock(round, defuseTick, TICKRATE, 'event')).toMatchObject({
+      phase: 'bomb',
+      secondsRemaining: STANDARD_BOMB_SECONDS - 10,
       durationSource: 'standard',
     });
   });
@@ -122,7 +145,6 @@ describe('deriveReplayClock', () => {
     const round: ReplayClockRound = {
       freezeEndTick: 1000,
       officialEndTick: plantTick + 45 * TICKRATE,
-      endReason: 'target_bombed',
       bomb: { plantTick, defuseTick: null, explodeTick: plantTick - 10 },
     };
 
@@ -139,7 +161,6 @@ describe('deriveReplayClock', () => {
       freezeEndTick: 1000,
       officialEndTick,
       targetEndTick,
-      endReason: 't_win',
       bomb: {
         plantTick: officialEndTick + 2 * TICKRATE,
         defuseTick: null,
@@ -147,8 +168,14 @@ describe('deriveReplayClock', () => {
       },
     };
 
-    const state = deriveReplayClock(round, officialEndTick + 2 * TICKRATE, TICKRATE);
-    expect(state).toEqual({
+    expect(deriveReplayClock(round, officialEndTick + 2 * TICKRATE, TICKRATE)).toEqual({
+      phase: 'round-end',
+      label: '下一回合',
+      secondsRemaining: 5,
+      display: '0:05',
+      durationSource: 'observed',
+    });
+    expect(deriveReplayClock(round, officialEndTick + 2 * TICKRATE, TICKRATE, 'event')).toEqual({
       phase: 'round-end',
       label: '下一回合',
       secondsRemaining: 5,
@@ -161,7 +188,6 @@ describe('deriveReplayClock', () => {
     const round: ReplayClockRound = {
       freezeEndTick: 1000,
       officialEndTick: 1000 + 115 * 64,
-      endReason: 'time_ran_out',
       bomb: null,
     };
 
@@ -171,45 +197,41 @@ describe('deriveReplayClock', () => {
 });
 
 describe('formatTimelineEventLabel & projectTimelineEvents', () => {
-  it('formats structured timeline details into display labels', () => {
-    expect(formatTimelineEventLabel({ kind: 'kill', killerName: null, victimName: 'V' })).toBe(
+  it('formats structured timeline details into display labels aligned with event ticks', () => {
+    expect(formatTimelineEventLabel({ type: 'kill', detail: { killerName: null, victimName: 'V' } })).toBe(
       '环境 击杀 V',
     );
     expect(
       formatTimelineEventLabel({
-        kind: 'bomb',
-        action: 'plant_abort',
-        actorName: null,
-        site: 'a',
+        type: 'bomb',
+        detail: { action: 'plant_abort', actorName: null, site: 'a' },
       }),
     ).toBe('未知选手 取消下包');
     expect(
       formatTimelineEventLabel({
-        kind: 'grenade',
-        grenadeType: 'weapon_incendiary',
-        throwerName: 'P',
+        type: 'grenade',
+        detail: { grenadeType: 'weapon_incendiary', throwerName: 'P' },
       }),
-    ).toBe('P 投掷燃烧弹');
+    ).toBe('P 燃烧弹生效');
     expect(
       formatTimelineEventLabel({
-        kind: 'round-end',
-        winnerSide: 'ct',
-        endReason: 'time_ran_out',
+        type: 'round-end',
+        detail: { winnerSide: 'ct', endReason: 'time_ran_out' },
       }),
     ).toBe('防守方获胜 · 时间耗尽');
   });
 
-  it('projects facts using the same clock semantics as deriveReplayClock', () => {
+  it('projects facts using event mode so decisive end-tick kills keep their clock', () => {
     const freezeEndTick = 1000;
     const plantTick = freezeEndTick + 60 * TICKRATE;
     const explodeTick = plantTick + 41 * TICKRATE;
+    const r2End = 10000 + 71 * TICKRATE;
     const clocks = new Map([
       [
         1,
         {
           freezeEndTick,
           officialEndTick: explodeTick,
-          endReason: 'target_bombed',
           bomb: { plantTick, defuseTick: null, explodeTick },
         },
       ],
@@ -217,9 +239,8 @@ describe('formatTimelineEventLabel & projectTimelineEvents', () => {
         2,
         {
           freezeEndTick: 10000,
-          officialEndTick: 10000 + 25 * TICKRATE,
-          endReason: 't_win',
-          bomb: null,
+          officialEndTick: r2End,
+          bomb: { plantTick: r2End + 133, defuseTick: null, explodeTick: null },
         },
       ],
     ]);
@@ -232,7 +253,7 @@ describe('formatTimelineEventLabel & projectTimelineEvents', () => {
         timeSeconds: 0,
         type: 'grenade',
         teamKey: 'teamA',
-        detail: { kind: 'grenade', grenadeType: 'smoke', throwerName: 'A' },
+        detail: { grenadeType: 'smoke', throwerName: 'A' },
       },
       {
         id: 'bomb-kill',
@@ -241,7 +262,7 @@ describe('formatTimelineEventLabel & projectTimelineEvents', () => {
         timeSeconds: 70,
         type: 'kill',
         teamKey: 'teamB',
-        detail: { kind: 'kill', killerName: 'B', victimName: 'A' },
+        detail: { killerName: 'B', victimName: 'A' },
       },
       {
         id: 'exploded-at-end',
@@ -250,16 +271,34 @@ describe('formatTimelineEventLabel & projectTimelineEvents', () => {
         timeSeconds: 101,
         type: 'bomb',
         teamKey: 'teamA',
-        detail: { kind: 'bomb', action: 'exploded', actorName: null, site: 'a' },
+        detail: { action: 'exploded', actorName: null, site: 'a' },
       },
       {
-        id: 'early-elim-kill',
+        id: 'decisive-final-kill',
         roundNumber: 2,
-        tick: 10000 + 10 * TICKRATE,
-        timeSeconds: 10,
+        tick: r2End,
+        timeSeconds: 71,
         type: 'kill',
         teamKey: 'teamA',
-        detail: { kind: 'kill', killerName: 'A', victimName: 'B' },
+        detail: { killerName: 'A', victimName: 'B' },
+      },
+      {
+        id: 'post-round-plant',
+        roundNumber: 2,
+        tick: r2End + 133,
+        timeSeconds: 73.08,
+        type: 'bomb',
+        teamKey: 'teamA',
+        detail: { action: 'planted', actorName: 'A', site: 'a' },
+      },
+      {
+        id: 'round-end-marker',
+        roundNumber: 2,
+        tick: r2End,
+        timeSeconds: 71,
+        type: 'round-end',
+        teamKey: 'teamA',
+        detail: { winnerSide: 't', endReason: 't_win' },
       },
       {
         id: 'orphan-event',
@@ -268,7 +307,7 @@ describe('formatTimelineEventLabel & projectTimelineEvents', () => {
         timeSeconds: 0,
         type: 'kill',
         teamKey: null,
-        detail: { kind: 'kill', killerName: null, victimName: 'Z' },
+        detail: { killerName: null, victimName: 'Z' },
       },
     ];
 
@@ -278,7 +317,7 @@ describe('formatTimelineEventLabel & projectTimelineEvents', () => {
       clockSeconds: null,
       clockDurationSource: null,
       clockLabel: '准备',
-      label: 'A 投掷烟雾弹',
+      label: 'A 烟雾弹生效',
     });
     expect(projected[1]).toMatchObject({
       clockPhase: 'bomb',
@@ -288,19 +327,31 @@ describe('formatTimelineEventLabel & projectTimelineEvents', () => {
       label: 'B 击杀 A',
     });
     expect(projected[2]).toMatchObject({
-      clockPhase: 'round-end',
+      clockPhase: 'bomb',
       clockSeconds: 0,
       clockDurationSource: 'observed',
-      clockLabel: '结束',
+      clockLabel: '0:00',
       label: '未知选手 爆炸',
     });
     expect(projected[3]).toMatchObject({
       clockPhase: 'round',
-      clockSeconds: 105,
+      clockSeconds: 44,
       clockDurationSource: 'standard',
-      clockLabel: '1:45',
+      clockLabel: '0:44',
     });
     expect(projected[4]).toMatchObject({
+      clockPhase: 'round-end',
+      clockSeconds: 0,
+      clockDurationSource: 'observed',
+      clockLabel: '结束',
+    });
+    expect(projected[5]).toMatchObject({
+      clockPhase: 'round-end',
+      clockSeconds: 0,
+      clockDurationSource: 'observed',
+      clockLabel: '结束',
+    });
+    expect(projected[6]).toMatchObject({
       clockPhase: 'round',
       clockSeconds: null,
       clockDurationSource: null,
