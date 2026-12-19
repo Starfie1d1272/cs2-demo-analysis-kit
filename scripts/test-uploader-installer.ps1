@@ -1,4 +1,4 @@
-# Runs only on an ephemeral Windows CI worker. Never point this at a personal install.
+﻿# Runs only on an ephemeral Windows CI worker. Never point this at a personal install.
 param([Parameter(Mandatory)][string]$Installer, [Parameter(Mandatory)][string]$UpgradeInstaller)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP 'Uploader 安装 验证'
@@ -90,6 +90,37 @@ Run-Setup $Installer $target $false # downgrade rejected
 # Test the installed frozen payload on the native Windows desktop with empty user directories.
 & powershell.exe -NoProfile -File "$PSScriptRoot/smoke-uploader-windows.ps1" -Exe $exe -EvidenceDir "$root/startup"
 if ($LASTEXITCODE -ne 0) { throw 'Installed frozen UI regression failed' }
+# Verify the dedicated silent-update [Run] branch relaunches once and never reboots.
+$updateLog = Join-Path $root 'setup-update-relaunch.log'
+$updateArgs = @(
+    '/SILENT', '/SP-', '/NORESTART', '/CLOSEAPPLICATIONS', '/NORESTARTAPPLICATIONS',
+    "/DIR=`"$target`"", "/LOG=`"$updateLog`"", '/DAK_UPDATE_RELAUNCH=1', '/DAK_UPDATE_ID=ci-update-relaunch'
+)
+# Omit -Wait because Start-Process -Wait also holds on the relaunched GUI child tree.
+$updateProc = Start-Process $UpgradeInstaller -ArgumentList $updateArgs -PassThru
+if (!$updateProc.WaitForExit(120000)) { throw 'Update-mode setup timed out' }
+if ($updateProc.ExitCode -ne 0) { throw "Update-mode setup failed: $($updateProc.ExitCode)" }
+$updateLogText = Get-Content $updateLog -Raw
+if ($updateLogText -notmatch 'DAK installer updateMode=1 updateId=ci-update-relaunch') { throw 'Update-mode marker missing from setup log' }
+$relaunched = @()
+for ($attempt = 0; $attempt -lt 40; $attempt++) {
+    $relaunched = @(Get-Process -Name 'rivalhub-demo-uploader' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+    if ($relaunched.Count -ge 1) { break }
+    Start-Sleep -Milliseconds 500
+}
+if ($relaunched.Count -ne 1) { throw "Expected exactly 1 relaunched Uploader process, found $($relaunched.Count)" }
+Start-Sleep -Milliseconds 1500
+$relaunched = @(Get-Process -Name 'rivalhub-demo-uploader' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })
+if ($relaunched.Count -ne 1) { throw "Duplicate relaunch detected: $($relaunched.Count)" }
+for ($attempt = 0; $attempt -lt 40; $attempt++) {
+    $relaunched[0].Refresh()
+    if ($relaunched[0].MainWindowHandle -ne [IntPtr]::Zero) { break }
+    Start-Sleep -Milliseconds 500
+}
+if (!$relaunched[0].CloseMainWindow() -or !$relaunched[0].WaitForExit(10000)) {
+    Stop-Process -Id $relaunched[0].Id -Force
+    throw 'Relaunched Uploader did not close cleanly before uninstall'
+}
 $userfile = Join-Path $target '保留资料.txt'
 Set-Content $userfile 'keep user file'
 $metadata = Join-Path $env:LOCALAPPDATA 'RivalHub Demo Uploader/installer-ci-user-data.txt'

@@ -93,7 +93,7 @@ def log_environment(logger: logging.Logger):
         getattr(sys, "frozen", False),
     )
     logger.info("tls openssl=%s tls13=%s", ssl.OPENSSL_VERSION, ssl.HAS_TLSv1_3)
-    for package in ("cs2dak", "pywebview", "pythonnet", "clr-loader"):
+    for package in ("cs2dak", "pywebview", "cryptography", "pythonnet", "clr-loader"):
         try:
             value = version(package)
         except PackageNotFoundError:

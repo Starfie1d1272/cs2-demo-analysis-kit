@@ -29,6 +29,7 @@ import {
   native,
   type Connection,
   type DemoFile,
+  type UpdateStatus,
 } from './native';
 import { explainError } from './errors';
 import { completePairing } from './pairing';
@@ -65,6 +66,7 @@ export default function App() {
     exportPolling.snapshots(),
   );
   const [busy, setBusy] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const [choice, setChoice] = useState<{
     file: string;
     candidates: RivalHubMatchCandidate[];
@@ -91,6 +93,12 @@ export default function App() {
             setAddress(value.baseUrl || official);
           })
           .catch(report);
+        void api
+          .update_status()
+          .then(setUpdateStatus)
+          .catch(() => {
+            /* Update status is optional diagnostics; never block normal startup. */
+          });
       });
     };
     window.addEventListener('pywebviewready', init);
@@ -100,6 +108,31 @@ export default function App() {
       pairingGeneration.current++;
     };
   }, []);
+  useEffect(() => {
+    if (
+      !ready ||
+      !updateStatus ||
+      ![
+        'checking',
+        'available',
+        'downloading',
+        'verifying',
+        'ready',
+        'draining',
+        'installing',
+      ].includes(updateStatus.status)
+    )
+      return;
+    const timer = window.setInterval(() => {
+      void native()
+        .update_status()
+        .then(setUpdateStatus)
+        .catch(() => {
+          /* Keep previous visible state on transient bridge errors. */
+        });
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [ready, updateStatus]);
   useEffect(() => {
     const reported = new Map<string, string>();
     return exportPolling.subscribe(() => {
@@ -117,17 +150,27 @@ export default function App() {
   }, []);
   async function connect() {
     const generation = ++pairingGeneration.current;
+    const busyToken = `pairing-${generation}`;
+    let busyHeld = false;
     setProblem(null);
     setPairing(true);
     setNotice('正在打开授权页面…');
-    // Finish an older native write/rollback before another attempt can use its credentials.
-    await pairingWork.current;
-    if (generation !== pairingGeneration.current) return;
     let finish!: () => void;
+    const previousWork = pairingWork.current;
     pairingWork.current = new Promise<void>((resolve) => {
       finish = resolve;
     });
     try {
+      if (ready) {
+        busyHeld = await native().set_busy(true, busyToken);
+        if (!busyHeld) {
+          setNotice('程序正在准备安装更新，请等待重启完成后再连接。');
+          return;
+        }
+      }
+      // Finish an older native write/rollback before another attempt can use its credentials.
+      await previousWork;
+      if (generation !== pairingGeneration.current) return;
       const baseUrl = normalizeBaseUrl(address);
       await native().configure(baseUrl);
       if (generation !== pairingGeneration.current) return;
@@ -170,6 +213,10 @@ export default function App() {
       else void logDiagnostic(error);
     } finally {
       finish();
+      if (ready && busyHeld)
+        void native()
+          .set_busy(false, busyToken)
+          .catch(() => {});
       if (generation === pairingGeneration.current) {
         setPairing(false);
         setPairingUrl('');
@@ -181,9 +228,16 @@ export default function App() {
   async function run(files: Array<DemoFile & Partial<UploadUpdate>>) {
     if (running.current) return;
     running.current = true;
+    const busyToken = `batch-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    let busyHeld = false;
     setBusy(true);
     setProblem(null);
     try {
+      busyHeld = await native().set_busy(true, busyToken);
+      if (!busyHeld) {
+        setNotice('程序正在准备安装更新，请等待重启完成后再上传。');
+        return;
+      }
       for (const file of files) {
         const attempt = (attempts.current.get(file.id) ?? 0) + 1;
         attempts.current.set(file.id, attempt);
@@ -267,6 +321,10 @@ export default function App() {
     } finally {
       setBusy(false);
       running.current = false;
+      if (busyHeld)
+        void native()
+          .set_busy(false, busyToken)
+          .catch(() => {});
     }
   }
   async function select() {
@@ -287,6 +345,22 @@ export default function App() {
     resolver.current = null;
     setChoice(null);
   };
+  const showUpdateBanner =
+    updateStatus !== null &&
+    [
+      'available',
+      'downloading',
+      'verifying',
+      'ready',
+      'draining',
+      'installing',
+      'failed',
+      'unmanaged',
+    ].includes(updateStatus.status);
+  const updatePercent =
+    updateStatus && updateStatus.totalBytes > 0
+      ? Math.min(100, Math.round((updateStatus.downloadedBytes / updateStatus.totalBytes) * 100))
+      : null;
   const connected = connection.connected && !editing;
   const done = tasks.filter((task) => task.phase === 'done').length;
   return (
@@ -338,6 +412,44 @@ export default function App() {
             当前为界面预览。连接网站和选择文件请使用 RivalHub Demo Uploader 桌面程序。
           </aside>
         )}
+        {showUpdateBanner && updateStatus && (
+          <aside
+            role={updateStatus.status === 'failed' ? 'alert' : 'status'}
+            className={updateStatus.status === 'failed' ? 'error' : 'preview'}
+          >
+            <div>
+              <strong>{updateStatus.message || `发现新版本 ${updateStatus.targetVersion}`}</strong>
+              {updateStatus.status === 'downloading' && updatePercent !== null && (
+                <p>下载进度：{updatePercent}%</p>
+              )}
+              {updateStatus.errorCode && <small>状态代码：{updateStatus.errorCode}</small>}
+            </div>
+            {updateStatus.canCancel && (
+              <button
+                className="text-button"
+                onClick={() => act(async () => setUpdateStatus(await native().cancel_update()))}
+              >
+                取消本次更新
+              </button>
+            )}
+            {updateStatus.canRetry && (
+              <button
+                className="text-button"
+                onClick={() => act(async () => setUpdateStatus(await native().retry_update()))}
+              >
+                重试更新
+              </button>
+            )}
+            {['failed', 'unmanaged'].includes(updateStatus.status) && (
+              <button
+                className="text-button"
+                onClick={() => act(() => native().open_update_download())}
+              >
+                打开官方下载 <ExternalLink size={12} />
+              </button>
+            )}
+          </aside>
+        )}
         {problem && (
           <aside role="alert" className="error">
             <AlertCircle size={20} />
@@ -348,6 +460,22 @@ export default function App() {
               {problem.requestId && <p>请求编号：{problem.requestId}</p>}
               <small>错误代码：{problem.code}</small>
             </div>
+            {problem.code === 'CLIENT_UPDATE_REQUIRED' && (
+              <>
+                <button
+                  className="text-button"
+                  onClick={() => act(async () => setUpdateStatus(await native().check_update()))}
+                >
+                  检查更新
+                </button>
+                <button
+                  className="text-button"
+                  onClick={() => act(() => native().open_update_download())}
+                >
+                  打开官方下载 <ExternalLink size={12} />
+                </button>
+              </>
+            )}
             <button className="text-button" onClick={() => setProblem(null)}>
               收起
             </button>
@@ -544,6 +672,24 @@ export default function App() {
                       )}
                       {['failed', 'unconfirmed'].includes(task.phase) && (
                         <div className="row-actions">
+                          {task.error?.code === 'CLIENT_UPDATE_REQUIRED' && (
+                            <>
+                              <button
+                                className="text-button"
+                                onClick={() =>
+                                  act(async () => setUpdateStatus(await native().check_update()))
+                                }
+                              >
+                                检查更新
+                              </button>
+                              <button
+                                className="text-button"
+                                onClick={() => act(() => native().open_update_download())}
+                              >
+                                打开官方下载 <ExternalLink size={12} />
+                              </button>
+                            </>
+                          )}
                           {task.error &&
                             (task.error.status !== undefined ||
                               task.error.code.startsWith('HTTP_') ||

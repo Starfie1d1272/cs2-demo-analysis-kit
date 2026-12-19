@@ -61,6 +61,20 @@ jobs:
         env:
           UV_FROZEN: 'true'
         run: bash scripts/package-uploader.sh
+      - name: Verify frozen cryptography Ed25519 self-test
+        shell: pwsh
+        run: |
+          $exe = "$pwd/python/dist/rivalhub-demo-uploader/rivalhub-demo-uploader.exe"
+          $outFile = Join-Path $env:RUNNER_TEMP 'uploader-crypto-selftest.json'
+          $errFile = Join-Path $env:RUNNER_TEMP 'uploader-crypto-selftest.err'
+          $proc = Start-Process -FilePath $exe -ArgumentList '--self-check-crypto' -NoNewWindow -Wait -PassThru -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+          $out = if ((Test-Path $outFile) -and (Get-Item $outFile).Length -gt 0) { (Get-Content $outFile -Raw).Trim() } else { '' }
+          $err = if ((Test-Path $errFile) -and (Get-Item $errFile).Length -gt 0) { (Get-Content $errFile -Raw).Trim() } else { '' }
+          if ($proc.ExitCode -ne 0) { throw "Frozen cryptography Ed25519 self-test failed ($($proc.ExitCode)): $err $out" }
+          if (-not $out) { throw "Frozen cryptography Ed25519 self-test produced no output" }
+          $result = $out | ConvertFrom-Json
+          if (-not $result.ok -or $result.algorithm -ne 'Ed25519') { throw "Unexpected crypto self-test output: $out" }
+          Write-Host "Frozen Ed25519 self-test passed (exit=$($proc.ExitCode)): $out"
       - name: Frozen empty startup, message response, bridge ready, and normal exit (twice)
         shell: powershell
         run: ./scripts/smoke-uploader-windows.ps1 -Exe "$pwd/python/dist/rivalhub-demo-uploader/rivalhub-demo-uploader.exe" -EvidenceDir "$env:RUNNER_TEMP/uploader-startup-evidence"

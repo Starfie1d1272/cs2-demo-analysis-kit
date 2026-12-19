@@ -18,6 +18,8 @@ export function explainError(error: unknown, context?: DiagnosticContext) {
       status === 401 || status === 403
         ? '网站已接收数据。请重新授权后仅刷新状态，不必重新上传。'
         : '打开 RivalHub 查看该场是否已同步；稍后重试将只查询网站状态。';
+  else if (code === 'CLIENT_UPDATE_REQUIRED')
+    action = '当前上传器版本低于 RivalHub 最低要求，请等待自动更新完成或安装最新版后重试。';
   else if (status === 404)
     action =
       '网站地址没有对应的 RivalHub 上传接口。检查是否填入站点主地址（例如 https://match.starfie1d.top），再重新连接。';
