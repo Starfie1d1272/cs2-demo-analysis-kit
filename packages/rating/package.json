@@ -16,6 +16,7 @@
     }
   },
   "dependencies": {
+    "@rivalhub/rival-rating": "0.3.1",
     "zod": "^4.6.7"
   },
   "files": [
@@ -29,8 +30,5 @@
   "sideEffects": false,
   "scripts": {
     "build": "node ../../scripts/build-public-package.mjs"
-  },
-  "devDependencies": {
-    "@rivalhub/rival-rating": "0.3.0"
   }
 }

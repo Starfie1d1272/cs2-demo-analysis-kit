@@ -16,6 +16,7 @@
     }
   },
   "dependencies": {
+    "cs2-demo-format": "6.0.0",
     "zod": "^4.6.7"
   },
   "files": [
@@ -29,8 +30,5 @@
   "sideEffects": false,
   "scripts": {
     "build": "node ../../scripts/build-public-package.mjs"
-  },
-  "devDependencies": {
-    "cs2-demo-format": "5.0.0"
   }
 }

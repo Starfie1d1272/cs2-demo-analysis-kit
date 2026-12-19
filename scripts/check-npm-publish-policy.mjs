@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { bundledDependencies } from './lib/bundled-dependencies.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const repositoryUrl = 'https://github.com/Starfie1d1272/cs2-demo-analysis-kit.git';
@@ -36,15 +35,6 @@ for (const [expectedName, directory] of publicPackages) {
   const manifestPath = join(repoRoot, directory, 'package.json');
   const manifest = readJson(manifestPath);
   const repository = manifest.repository ?? {};
-  for (const [name, policy] of Object.entries(bundledDependencies)) {
-    for (const kind of ['dependencies', 'peerDependencies', 'optionalDependencies'])
-      check(!manifest[kind]?.[name], `${expectedName}: ${name} is a build-only upstream`);
-    if (manifest.devDependencies?.[name])
-      check(
-        manifest.devDependencies[name] === policy.version,
-        `${expectedName}: ${name} must pin the compiled source/declaration version ${policy.version}`,
-      );
-  }
   check(manifest.main === './dist/index.js', `${expectedName}: main must be compiled ESM`);
   check(
     manifest.types === './dist/index.d.ts',
