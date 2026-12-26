@@ -1,6 +1,6 @@
 # @cs2dak/demo-io
 
-将 `cs2-demo-format/3.x` ZIP 字节加载为标准化 `DemoPackage`。ZIP 解压和输入诊断属于本包；数据 schema 属于 contract，标准化属于 core，原始 `.dem` 导出属于 cs2df。
+将 `cs2-demo-format/3.x` ZIP 字节加载为标准化 `DemoPackage`。本包负责选择流、校验跨文件玩家引用及输入诊断。cs2-demo-format/parser 的 openDemoPackage 负责 ZIP 解压和单文件验证。jszip 仅用于满足 parser 的可选 peer 依赖。
 
 ## 公开入口
 
@@ -8,7 +8,7 @@
 
 | API | 用途 |
 |---|---|
-| `loadDemoManifestFromZip(bytes)` | 只读取并校验 manifest |
+| `loadDemoManifestFromZip(bytes)` | 校验 manifest 及必需文件存在性，不解压数据流 |
 | `loadDemoPackageFromZip(bytes, options?)` | 解压必需数据及选定的可选流，返回标准化 DemoPackage |
 | `jsonParseFailureCause(error)` | 将 JSON 异常投影为有限类别与位置诊断 |
 
@@ -26,6 +26,6 @@ const pkg = await loadDemoPackageFromZip(await readFile("match.zip"), {
 });
 ```
 
-`full` 是默认 profile，读取 replay、shots 和 duels 等可选流。`evidence` 只读取事实生产需要的文件，跳过这些可选流。必需文件缺失或无效会拒绝加载；可选流缺失、读取失败或 JSON 解析失败会生成诊断并降级。诊断回调异常不会中断这类降级。
+`full` 是默认 profile，读取 replay、shots 和 duels 等可选流。`evidence` 只读取事实生产需要的文件，跳过这些可选流。必需文件缺失或无效会拒绝加载；可选流缺失、读取失败、JSON 解析失败、列或玩家引用无效会生成诊断并降级。诊断回调异常不会中断这类降级。
 
 浏览器调用方可直接传入 `File.arrayBuffer()`；文件选择、磁盘读取和后续分析由调用方编排。`onDiagnostic` 的 `cause` 可能来自底层读取异常，写入日志前应由产品现有诊断器处理。

@@ -11,7 +11,7 @@ const kill = {
 
 function packageWithTracks(x: number[], y: number[], z: number[]): DemoPackage {
   const meta = { coordScale: 2, angleScale: 10, sampleRate: 8 };
-  const track = { playerIndex: 1, x, y, z, yaw: [100, 5, -5] };
+  const track = { playerIndex: 1, x, y, z, yaw: [100, 5, -5], pitch: [0, 0, 0], hp: [100, 100, 0], flash: [0, 0, 0] };
   const window = {
     roundNumber: 1,
     startTick: 1,

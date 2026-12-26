@@ -133,6 +133,7 @@ export function buildSeasonCohort(
       if (!signal || !indicator) continue;
       rows.push({
         matchId: demo.matchId,
+        sourceSchemaVersion: pkg.manifest.schemaVersion,
         sourceDemoHash: pkg.manifest.demo?.hash ?? null,
         steamId64: player.steamId64,
         playerName: player.name,

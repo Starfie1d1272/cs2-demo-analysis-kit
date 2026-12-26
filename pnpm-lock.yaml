@@ -406,8 +406,8 @@ importers:
   packages/contract:
     dependencies:
       cs2-demo-format:
-        specifier: 6.0.0
-        version: 6.0.0(jszip@3.10.2)(zod@4.6.7)
+        specifier: 6.1.0
+        version: 6.1.0(jszip@3.10.2)(zod@4.6.7)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -426,9 +426,9 @@ importers:
       '@cs2dak/contract':
         specifier: workspace:*
         version: link:../contract
-      '@cs2dak/core':
-        specifier: workspace:*
-        version: link:../core
+      cs2-demo-format:
+        specifier: 6.1.0
+        version: 6.1.0(jszip@3.10.2)(zod@4.6.7)
       jszip:
         specifier: ^3.10.2
         version: 3.10.2
@@ -436,6 +436,9 @@ importers:
       '@cs2dak/analytics':
         specifier: workspace:*
         version: link:../analytics
+      '@cs2dak/core':
+        specifier: workspace:*
+        version: link:../core
       '@cs2dak/pipeline':
         specifier: workspace:*
         version: link:../pipeline
@@ -1219,8 +1222,8 @@ packages:
   core-util-is@1.0.3:
     resolution: {integrity: sha512-ZQBvi1DcpJ4GDqanjucZ2Hj3wEO5pZDS89BWbkcrvdxksJorwUDDZamX9ldFkp9aw2lmBDLgkObEA4DWNJ9FYQ==}
 
-  cs2-demo-format@6.0.0:
-    resolution: {integrity: sha512-Qc9POOCO9o+424IsmyIW9r2lQ9DxmNmM9jIrZ8Rd2kX0Cqn/HUDvtN5vt6hwrti0l8q8AOkK2sOApmB1xXn5/A==}
+  cs2-demo-format@6.1.0:
+    resolution: {integrity: sha512-HRCnoqX9quh9fBZmqOmVlD59+rDqFUoUjqPYDUfrH4ab6Vvuwh7o2Ajys+hTZrQwJ2S8sduPp6vnzGgltpA3ew==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
       jszip: ^3.10.2
@@ -2196,7 +2199,7 @@ snapshots:
 
   core-util-is@1.0.3: {}
 
-  cs2-demo-format@6.0.0(jszip@3.10.2)(zod@4.6.7):
+  cs2-demo-format@6.1.0(jszip@3.10.2)(zod@4.6.7):
     dependencies:
       zod: 4.6.7
     optionalDependencies:

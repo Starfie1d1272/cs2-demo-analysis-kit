@@ -1,6 +1,6 @@
 import { EYE_HEIGHT, TARGET_HEIGHT } from '@cs2dak/maps';
 import type { DemoPackage, PackageDamage } from '@cs2dak/contract';
-import { decodeDelta } from '@cs2dak/contract';
+import { decodeShotTrack } from '@cs2dak/contract';
 import { staticLineOfSight, type TriangleBvh, type Vec3 } from '@cs2dak/maps';
 import { buildDuelsSignals, type DuelRecord } from './duels.js';
 import {
@@ -314,19 +314,12 @@ function isFirearmWeapon(weapon: string): boolean {
 export function flattenShots(pkg: DemoPackage): FlatShot[] {
   const shots = pkg.shots;
   if (!shots) return [];
-  const angleScale = shots.meta.angleScale || 10;
-  const coordScale = shots.meta.coordScale || 1;
   const out: FlatShot[] = [];
-  for (const track of shots.tracks) {
-    const shotTicks = decodeDelta(track.tick);
-    const x = decodeDelta(track.x);
-    const y = decodeDelta(track.y);
-    const z = decodeDelta(track.z);
-    const yaw = decodeDelta(track.yaw);
-    const pitch = decodeDelta(track.pitch);
+  for (const raw of shots.tracks) {
+    const track = decodeShotTrack(raw, shots, pkg.players);
+    const { tick: shotTicks, x, y, z, yaw, pitch } = track;
     for (let i = 0; i < shotTicks.length; i++) {
-      const weaponIdx = track.weapon[i] ?? -1;
-      const weapon = normalizeWeapon(weaponIdx >= 0 ? (shots.weaponDict[weaponIdx] ?? '') : '');
+      const weapon = normalizeWeapon(track.weapon[i] ?? '');
       if (!isFirearmWeapon(weapon)) continue;
       out.push({
         roundNumber: track.roundNumber,
@@ -335,11 +328,11 @@ export function flattenShots(pkg: DemoPackage): FlatShot[] {
         weapon,
         vx: track.vx[i] ?? 0,
         vy: track.vy[i] ?? 0,
-        x: (x[i] ?? 0) * coordScale,
-        y: (y[i] ?? 0) * coordScale,
-        z: (z[i] ?? 0) * coordScale,
-        yaw: (yaw[i] ?? 0) / angleScale,
-        pitch: (pitch[i] ?? 0) / angleScale,
+        x: x[i] ?? 0,
+        y: y[i] ?? 0,
+        z: z[i] ?? 0,
+        yaw: yaw[i] ?? 0,
+        pitch: pitch[i] ?? 0,
       });
     }
   }

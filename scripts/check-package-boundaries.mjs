@@ -15,7 +15,7 @@ export const allowedDependencies = {
   rating: ['@rivalhub/rival-rating', 'zod'],
   cohort: ['@cs2dak/rating', 'zod'],
   tactics: ['@cs2dak/contract', '@cs2dak/core', '@cs2dak/maps', '@cs2dak/map-assets', 'zod'],
-  'demo-io': ['@cs2dak/contract', '@cs2dak/core', 'jszip'],
+  'demo-io': ['@cs2dak/contract', 'cs2-demo-format', 'jszip'],
   presentation: ['@cs2dak/maps', '@cs2-toolkit/game-data', 'zod'],
   react: [
     '@cs2dak/presentation',
@@ -146,10 +146,10 @@ export function checkImport(
   }
   const dependency = dependencyName(specifier);
   if ((owner === 'contract' || owner === 'core') && dependency === 'cs2-demo-format') {
-    assert.equal(
-      specifier,
-      'cs2-demo-format',
-      `${file}: facts package must import only cs2-demo-format root entry, got ${specifier}`,
+    assert.ok(
+      specifier === 'cs2-demo-format' ||
+        (owner === 'contract' && specifier === 'cs2-demo-format/consumer'),
+      `${file}: facts packages require ZIP-free cs2-demo-format entries, got ${specifier}`,
     );
   }
   assert.ok(

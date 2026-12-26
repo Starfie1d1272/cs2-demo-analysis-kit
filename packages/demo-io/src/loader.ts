@@ -1,11 +1,8 @@
-import JSZip from 'jszip';
+import { DemoReadError, openDemoPackage, type ConsumerManifest } from 'cs2-demo-format/parser';
 import { jsonParseFailureCause } from './json-diagnostics.js';
-import type { DemoPackage } from '@cs2dak/contract';
-import { manifestSchema } from '@cs2dak/contract';
-import { normalizeDemoPackage, parsePackageJson } from '@cs2dak/core';
+import { invalidPlayerReference, type DemoPackage } from '@cs2dak/contract';
 
-export type DemoManifest = ReturnType<typeof manifestSchema.parse>;
-
+export type DemoManifest = ConsumerManifest;
 export type DemoPackageLoadProfile = 'full' | 'evidence';
 
 /** Runtime observation only; never part of DemoPackage or deterministic evidence. */
@@ -31,130 +28,101 @@ export interface DemoPackageLoadOptions {
   profile?: DemoPackageLoadProfile;
 }
 
-async function readManifest(bytes: ArrayBuffer | Uint8Array) {
-  const zip = await JSZip.loadAsync(bytes);
-  const file = zip.file('manifest.json');
-  if (!file) throw new Error('Missing manifest.json in demo package');
-  const rawManifest = parsePackageJson(await file.async('string')) as { schemaVersion?: string };
-  const version = rawManifest?.schemaVersion ?? 'unknown';
-  if (!version.startsWith('cs2-demo-format/3.')) {
-    throw new Error(
-      `不支持的包版本 ${version}：本版本只读取 cs2-demo-format/3.x，请用 cs2df 重新导出该 demo`,
-    );
+async function open(bytes: ArrayBuffer | Uint8Array) {
+  try {
+    return await openDemoPackage(bytes);
+  } catch (error) {
+    if (error instanceof DemoReadError) {
+      if (error.phase === 'missing')
+        throw new Error(`Missing ${error.key} in demo package`, { cause: error });
+      if (error.key === 'manifest' && error.phase === 'validate') {
+        throw new Error('不支持的包版本或 manifest 无效，请检查 cs2-demo-format/3.x 导出包', {
+          cause: error,
+        });
+      }
+    }
+    throw error;
   }
-  return { zip, manifest: manifestSchema.parse(rawManifest) };
 }
 
-/** 只读取并校验 manifest.json；不会解压 match、replay 或其它大文件。 */
 export async function loadDemoManifestFromZip(
   bytes: ArrayBuffer | Uint8Array,
 ): Promise<DemoManifest> {
-  return (await readManifest(bytes)).manifest;
+  return (await open(bytes)).manifest;
 }
 
 export async function loadDemoPackageFromZip(
   bytes: ArrayBuffer | Uint8Array,
   options: DemoPackageLoadOptions = {},
 ): Promise<DemoPackage> {
-  const { zip, manifest } = await readManifest(bytes);
-  const readJson = async <T>(name: string): Promise<T> => {
-    const file = zip.file(name);
-    if (!file) {
-      throw new Error(`Missing ${name} in demo package`);
-    }
-    return parsePackageJson(await file.async('string')) as T;
+  const reader = await open(bytes);
+  const pkg: DemoPackage = {
+    manifest: reader.manifest,
+    match: await reader.read('match'),
+    players: await reader.read('players'),
+    rounds: await reader.read('rounds'),
+    playerEconomies: await reader.read('playerEconomies'),
+    playerStats: await reader.read('playerStats'),
+    kills: await reader.read('kills'),
+    damages: await reader.read('damages'),
+    blinds: await reader.read('blinds'),
+    bombs: await reader.read('bombs'),
+    grenades: await reader.read('grenades'),
+    clutches: await reader.read('clutches'),
   };
-  const files = manifest.files;
-
-  const optional = async (
-    slot: 'shots' | 'replay' | 'duels' | 'weapons',
-    name: string | undefined,
-    enabled = true,
-  ): Promise<unknown> => {
-    const emit = (
+  for (const key of ['shots', 'replay', 'duels', 'weapons'] as const) {
+    function emit(
       code: OptionalInputDiagnostic['code'],
-      message: string,
       phase: string,
+      message: string,
       cause?: unknown,
-    ) => {
+    ) {
       try {
         options.onDiagnostic?.({
           code,
+          stage: `package.optional.${key}.${phase}`,
           message,
-          stage: `package.optional.${slot}.${phase}`,
           ...(cause === undefined ? {} : { cause }),
         });
       } catch {
-        /* Diagnostics must not replace a valid optional downgrade. */
+        /* A diagnostic sink cannot invalidate required facts. */
       }
-    };
-    if (!enabled) {
+    }
+    if (options.profile === 'evidence') {
       emit(
         'OPTIONAL_INPUT_SKIPPED',
-        'Evidence profile intentionally skips this optional stream',
         'skip',
+        'Evidence profile intentionally skips this optional stream',
       );
-      return undefined;
+    } else if (reader.status(key) === 'missing') {
+      emit('OPTIONAL_INPUT_MISSING', 'read', 'Optional stream is absent');
+    } else {
+      try {
+        const stream = { [key]: await reader.read(key) };
+        if (invalidPlayerReference(stream, pkg.players.length)) {
+          emit('OPTIONAL_INPUT_INVALID', 'validate', 'Invalid player index');
+          continue;
+        }
+        Object.assign(pkg, stream);
+      } catch (error) {
+        if (!(error instanceof DemoReadError)) throw error;
+        if (error.phase === 'read')
+          emit(
+            'OPTIONAL_INPUT_READ_FAILED',
+            'read',
+            'Optional stream could not be read',
+            error.cause,
+          );
+        else if (error.phase === 'parse')
+          emit(
+            'OPTIONAL_INPUT_INVALID',
+            'parse',
+            'Optional stream contains invalid JSON',
+            jsonParseFailureCause(error.cause),
+          );
+        else emit('OPTIONAL_INPUT_INVALID', 'validate', 'Optional stream failed validation');
+      }
     }
-    const file = name ? zip.file(name) : null;
-    if (!file) {
-      emit('OPTIONAL_INPUT_MISSING', 'Optional stream is absent', 'read');
-      return undefined;
-    }
-    let content: string;
-    try {
-      content = await file.async('string');
-    } catch (error) {
-      emit('OPTIONAL_INPUT_READ_FAILED', 'Optional stream could not be read', 'read', error);
-      return undefined;
-    }
-    try {
-      return parsePackageJson(content);
-    } catch (error) {
-      emit(
-        'OPTIONAL_INPUT_INVALID',
-        'Optional stream contains invalid JSON',
-        'parse',
-        jsonParseFailureCause(error),
-      );
-      return undefined;
-    }
-  };
-  const match = await readJson<unknown>(files.match);
-  const players = await readJson<unknown>(files.players);
-  const rounds = await readJson<unknown>(files.rounds);
-  // cs2-demo-format/3.x requires these files. An empty, valid array means no
-  // event occurred; a missing or invalid file is a malformed package, not [] .
-  const playerEconomies = await readJson<unknown>(files.playerEconomies);
-  const playerStats = await readJson<unknown>(files.playerStats);
-  const kills = await readJson<unknown>(files.kills);
-  const damages = await readJson<unknown>(files.damages);
-  const blinds = await readJson<unknown>(files.blinds);
-  const bombs = await readJson<unknown>(files.bombs);
-  const grenades = await readJson<unknown>(files.grenades);
-  const clutches = await readJson<unknown>(files.clutches);
-  const evidenceProfile = options.profile === 'evidence';
-  const shots = await optional('shots', files.shots, !evidenceProfile);
-  const replay = await optional('replay', files.replay, !evidenceProfile);
-  const duels = await optional('duels', files.duels, !evidenceProfile);
-  const weapons = await optional('weapons', files.weapons, !evidenceProfile);
-
-  return normalizeDemoPackage({
-    manifest,
-    match,
-    players,
-    rounds,
-    playerEconomies,
-    playerStats,
-    kills,
-    damages,
-    blinds,
-    bombs,
-    grenades,
-    clutches,
-    shots,
-    replay,
-    duels,
-    weapons,
-  });
+  }
+  return pkg;
 }

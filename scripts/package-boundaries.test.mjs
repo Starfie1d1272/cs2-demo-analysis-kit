@@ -24,15 +24,17 @@ test('Core can adapt and collect frozen Stats facts', () => {
   check('core', "import type { MapRoundFacts, RoundFact, ManAdvantageCounts, PerformanceMapFacts, RatioSample } from '@cs2-toolkit/stats';", ['@cs2-toolkit/stats']);
   check('core', "import { collectRoundStats } from '@cs2-toolkit/stats';", ['@cs2-toolkit/stats']);
 });
-test('contract may import only cs2-demo-format root, never parser subpath', () => {
+test('contract may import ZIP-free schemas and consumer, never parser', () => {
+  check('contract', "import { parseDemoFile } from 'cs2-demo-format/consumer';", ['cs2-demo-format']);
+  assert.throws(() => check('demo-io', "import { normalizeDemoPackage } from '@cs2dak/core';", ['@cs2dak/core']), /forbidden edge/);
   check('contract', "import { manifestSchema } from 'cs2-demo-format';", ['cs2-demo-format']);
   assert.throws(
     () => check('contract', "import { parseDemoPackage } from 'cs2-demo-format/parser';", ['cs2-demo-format']),
-    /only cs2-demo-format root entry/,
+    /ZIP-free cs2-demo-format/,
   );
   assert.throws(
     () => check('core', "import { parseDemoPackage } from 'cs2-demo-format/parser';", ['cs2-demo-format']),
-    /only cs2-demo-format root entry/,
+    /ZIP-free cs2-demo-format/,
   );
 });
 test('consumer declaration does not permit undeclared deps or cross-package source paths', () => {

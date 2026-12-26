@@ -1,4 +1,4 @@
-import { decodeDelta, type DemoPackage } from '@cs2dak/contract';
+import { decodeTrackColumns, FLAG_ALIVE, type DemoPackage } from '@cs2dak/contract';
 import {
   openingTrailsModelSchema,
   type OpeningTrailRound,
@@ -68,18 +68,16 @@ export function buildOpeningTrails(
     const windowEnd = windowStart + windowSeconds * tickrate;
 
     const points: { t: number; x: number; y: number }[] = [];
-    const xs = decodeDelta(player.x);
-    const ys = decodeDelta(player.y);
-    const coordScale = replay.meta.coordScale;
+    const { x: xs, y: ys } = decodeTrackColumns(player, replay.meta);
     for (let index = 0; index < replayRound.frameCount; index += 1) {
       const tick = replayRound.startTick + index * replayRound.tickStep;
       if (tick < windowStart || tick > windowEnd) continue;
-      const alive = ((player.flags[index] ?? 0) & 1) !== 0;
+      const alive = ((player.flags[index] ?? 0) & FLAG_ALIVE) !== 0;
       if (!alive) break; // 阵亡即终止轨迹
       points.push({
         t: (tick - windowStart) / tickrate,
-        x: (xs[index] ?? 0) * coordScale,
-        y: (ys[index] ?? 0) * coordScale,
+        x: xs[index] ?? 0,
+        y: ys[index] ?? 0,
       });
     }
     if (points.length === 0) return [];

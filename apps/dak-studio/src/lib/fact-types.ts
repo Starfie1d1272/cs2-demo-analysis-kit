@@ -76,6 +76,8 @@ export interface MechanicsSamplesFact extends PlayerFactBase {
 }
 
 export interface PlayerRrFact extends PlayerFactBase {
+  /** Absent on legacy persisted fact rows. */
+  sourceSchemaVersion?: string | null;
   sourceDemoHash: string | null;
   teamKey: TeamKey;
   signals: RRSignals;

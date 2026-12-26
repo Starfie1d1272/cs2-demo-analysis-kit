@@ -112,14 +112,14 @@ Calibration-only 消费者优先使用 `@cs2dak/maps/calibration`；root 聚合�
 
 | 包 | 允许的依赖 |
 |---|---|
-| contract | Zod、`cs2-demo-format`（仅根入口，不含 `/parser` 与 JSZip） |
+| contract | Zod、`cs2-demo-format`（根入口和 /consumer，不含 `/parser` 与 JSZip） |
 | maps | 无 npm 依赖 |
 | map-assets | maps；Node 专用 loader 可用 Node builtins |
 | core | contract、`@cs2-toolkit/stats` |
 | rating | Zod、`@rivalhub/rival-rating` |
 | cohort | rating、Zod |
 | tactics | contract、core、maps、map-assets、Zod |
-| demo-io | contract、core、JSZip；允许 Node builtins |
+| demo-io | contract、cs2-demo-format/parser、JSZip（parser 的 peer）；允许 Node builtins |
 | presentation | maps、Zod |
 | react | presentation、maps、lucide-react；React/React DOM peers |
 | analytics | contract、core、rating、cohort、tactics、maps、map-assets、`@cs2-toolkit/stats`、presentation、Zod |
@@ -134,7 +134,7 @@ Core 使用 Stats 聚合单图回合；analytics 使用 Stats 合并冻结的跨
 
 maps/map-assets 专项 gate 检查两包入口、JSON 公开出口、loader 与卸载资产包后的算法隔离。Node/strict TS 和浏览器 bundle 检查各自覆盖不同边界，均不能替代正式 registry 发布后的消费验证或浏览器交互验收。
 
-`@cs2dak/contract` 直接依赖标准编译发布的 `cs2-demo-format`（`v6.0.0+` 将 `jszip` 设为可选 peer，事实包仅允许导入根入口，禁止 `/parser`）；`@cs2dak/rating` 直接依赖标准编译发布的 `@rivalhub/rival-rating`。DAK 不再执行上游 vendor 编译或生成 `dist/vendor` 产物。独立安装验证要求基础事实闭包（`contract`、`core`）不含 `jszip` 与 `@rivalhub/rival-rating`，UI 闭包（`presentation`、`react`）继续隔离全部格式与分析依赖。桌面构建通过 `scripts/distribution-notices.mjs` 保留完整 MIT 许可证原文并分别记录原生 `cs2df` 与 npm 包版本来源。
+`@cs2dak/contract` 直接依赖标准编译发布的 `cs2-demo-format`（`v6.1.0` 将 `jszip` 设为可选 peer，contract 可使用根入口和 /consumer，禁止 `/parser`）；`@cs2dak/rating` 直接依赖标准编译发布的 `@rivalhub/rival-rating`。DAK 不再执行上游 vendor 编译或生成 `dist/vendor` 产物。独立安装验证要求基础事实闭包（`contract`、`core`）不含 `jszip` 与 `@rivalhub/rival-rating`，UI 闭包（`presentation`、`react`）继续隔离全部格式与分析依赖。桌面构建通过 `scripts/distribution-notices.mjs` 保留完整 MIT 许可证原文并分别记录原生 `cs2df` 与 npm 包版本来源。
 
 编译入口变化需要冷启动先构建依赖闭包：`pnpm build:packages` 用于公共库准备，CI 在 typecheck/fast tests 前执行；desktop/web-patch/uploader 的独立 build 递归包含对应 app dependencies。typecheck 的 rootDir 与发布 build 均为 src，保持 dist 声明路径一致。开发 dev 入口先准备公共产物；修改共享源码后需重跑 build:packages。构建器直接用 Node 调用已安装 tsc，避免 Windows pnpm shim 启动差异。诊断/发布 provenance 语义保持原 owner。
 

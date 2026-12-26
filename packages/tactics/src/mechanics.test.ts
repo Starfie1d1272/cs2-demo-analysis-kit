@@ -5,6 +5,7 @@ import { flattenShots } from './mechanics.js';
 describe('mechanics shot coordinate decoding', () => {
   it('multiplies stored integer coordinates by coordScale', () => {
     const pkg = {
+      players: [{ steamId64: '76561198000000001', name: 'A', teamKey: 'teamA' }],
       shots: {
         meta: { coordScale: 2, angleScale: 10 },
         weaponDict: ['ak47'],

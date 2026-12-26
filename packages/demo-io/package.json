@@ -17,8 +17,8 @@
   },
   "dependencies": {
     "@cs2dak/contract": "workspace:*",
-    "@cs2dak/core": "workspace:*",
-    "jszip": "^3.10.2"
+    "jszip": "^3.10.2",
+    "cs2-demo-format": "6.1.0"
   },
   "files": [
     "dist"
@@ -35,6 +35,7 @@
   "devDependencies": {
     "@cs2dak/tactics": "workspace:*",
     "@cs2dak/pipeline": "workspace:*",
-    "@cs2dak/analytics": "workspace:*"
+    "@cs2dak/analytics": "workspace:*",
+    "@cs2dak/core": "workspace:*"
   }
 }

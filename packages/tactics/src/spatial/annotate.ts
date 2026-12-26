@@ -14,7 +14,7 @@
  * - track.hp（原始值）
  */
 import type { DemoPackage } from '@cs2dak/contract';
-import { decodeDelta, FLAG_ALIVE } from '@cs2dak/contract';
+import { decodeReplayTrack, FLAG_ALIVE } from '@cs2dak/contract';
 import { createResolverFromPackage } from '@cs2dak/core';
 import { getMapNav, getMapRoutes, getMapZones } from '@cs2dak/map-assets';
 import {
@@ -93,8 +93,6 @@ export function annotatePositions(pkg: DemoPackage, assets: SpatialAssets): Anno
   const replay = pkg.replay;
   if (!replay) return [];
 
-  const coordScale = replay.meta.coordScale;
-  const placeDict = replay.placeDict ?? [];
   const samples: AnnotatedSample[] = [];
 
   const roundByNumber = new Map(pkg.rounds.map((r) => [r.roundNumber, r]));
@@ -108,17 +106,14 @@ export function annotatePositions(pkg: DemoPackage, assets: SpatialAssets): Anno
       const player = resolver.byIndexOrNull(track.playerIndex);
       if (!player) continue;
 
-      const xs = decodeDelta(track.x);
-      const ys = decodeDelta(track.y);
-      const zs = decodeDelta(track.z);
+      const { x: xs, y: ys, z: zs, place } = decodeReplayTrack(track, replay, pkg.players);
       const side: string | null =
         player.teamKey === 'teamA' ? roundRow.teamASide : roundRow.teamBSide;
 
       for (let i = 0; i < xs.length; i++) {
-        const placeIdx = track.place[i] ?? -1;
-        const px = (xs[i] ?? 0) * coordScale;
-        const py = (ys[i] ?? 0) * coordScale;
-        const pz = (zs[i] ?? 0) * coordScale;
+        const px = xs[i] ?? 0;
+        const py = ys[i] ?? 0;
+        const pz = zs[i] ?? 0;
         const zone = assets.zones ? zoneAt(assets.zones, px, py, pz) : null;
         samples.push({
           roundNumber: round.roundNumber,
@@ -128,7 +123,7 @@ export function annotatePositions(pkg: DemoPackage, assets: SpatialAssets): Anno
           side,
           alive: ((track.flags[i] ?? 0) & FLAG_ALIVE) !== 0,
           position: { x: px, y: py, z: pz },
-          callout: placeIdx >= 0 && placeIdx < placeDict.length ? placeDict[placeIdx] : null,
+          callout: place[i] ?? null,
           zoneId: zone?.id ?? null,
           zoneRole: (zone?.role as ZoneRole | undefined) ?? null,
           zoneBombsite: (zone?.bombsite as 'a' | 'b' | undefined) ?? null,

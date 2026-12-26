@@ -17,7 +17,7 @@ import {
   RADAR_FIELD_MAX_SEC,
   RADAR_FIELD_BASES,
 } from './models/radar-field.js';
-import { decodeDelta } from '@cs2dak/contract';
+import { decodeTrackColumns } from '@cs2dak/contract';
 import {
   type RadarFieldGridIndex,
   type Vec3,
@@ -103,32 +103,6 @@ function makeContribution(
     denomCt: new Int32Array(maxSec),
     denomT: new Int32Array(maxSec),
     fields: makeFields(maxSec, nCells),
-  };
-}
-
-function decodeTrack(
-  t: {
-    x: number[];
-    y: number[];
-    z: number[];
-    yaw: number[];
-    pitch: number[];
-    hp: number[];
-    flash: number[];
-  },
-  coordScale: number,
-  angleScale: number,
-): Track {
-  const coords = (arr: number[]) => decodeDelta(arr).map((v) => v * coordScale);
-  const angles = (arr: number[]) => decodeDelta(arr).map((v) => v / angleScale);
-  return {
-    x: coords(t.x),
-    y: coords(t.y),
-    z: coords(t.z),
-    yaw: angles(t.yaw),
-    pitch: angles(t.pitch),
-    hp: t.hp,
-    flash: t.flash,
   };
 }
 
@@ -218,7 +192,7 @@ export function buildMatchRadarField(
 
   const maxSec = RADAR_FIELD_MAX_SEC;
   const nCells = grid.cells.length;
-  const { coordScale, angleScale, sampleRate, tickrate } = replay.meta;
+  const { sampleRate, tickrate } = replay.meta;
 
   // 预算每格的坐标；每个采样帧会重复扫，避免在热循环里拆 tuple / 建对象。
   const targets: Vec3[] = new Array(nCells);
@@ -350,7 +324,7 @@ export function buildMatchRadarField(
     const cts: Track[] = [];
     const ts: Track[] = [];
     for (const track of rr.players) {
-      const decoded = decodeTrack(track, coordScale, angleScale);
+      const decoded = decodeTrackColumns(track, replay.meta);
       (teamKeyByIndex[track.playerIndex] === ctKey ? cts : ts).push(decoded);
     }
     const frames = cts[0]?.x.length ?? ts[0]?.x.length ?? 0;

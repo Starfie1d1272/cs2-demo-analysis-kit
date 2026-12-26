@@ -1,4 +1,4 @@
-import { decodeDelta, type DemoPackage, type Side, type TeamKey } from '@cs2dak/contract';
+import { decodeTrackColumns, type DemoPackage, type Side, type TeamKey } from '@cs2dak/contract';
 import { calloutNear, type CalloutGrid, type Vec3, type LineupGrenadeLike } from '@cs2dak/maps';
 
 export interface MatchLineupObservations {
@@ -73,32 +73,23 @@ function throwerPracticePoseAt(
       Math.round((tick - replayRound.startTick) / replayRound.tickStep),
     ),
   );
-  const coordScale = replay.meta.coordScale || 1;
-  const angleScale = replay.meta.angleScale || 1;
-  const xs = decodeDelta(track.x);
-  const ys = decodeDelta(track.y);
-  const zs = decodeDelta(track.z);
-  const yaws = decodeDelta(track.yaw);
-  const pitches = decodeDelta(track.pitch ?? []);
+  const { x: xs, y: ys, z: zs, yaw: yaws, pitch: pitches } = decodeTrackColumns(track, replay.meta);
   const values = [
     xs[frameIndex],
     ys[frameIndex],
     zs[frameIndex],
     yaws[frameIndex],
     pitches[frameIndex],
-    coordScale,
-    angleScale,
   ];
-  if (!values.every((value) => value != null && Number.isFinite(value)) || angleScale === 0)
-    return null;
+  if (!values.every((value) => value != null && Number.isFinite(value))) return null;
   return {
     position: {
-      x: xs[frameIndex]! * coordScale,
-      y: ys[frameIndex]! * coordScale,
-      z: zs[frameIndex]! * coordScale,
+      x: xs[frameIndex]!,
+      y: ys[frameIndex]!,
+      z: zs[frameIndex]!,
     },
-    yaw: yaws[frameIndex]! / angleScale,
-    pitch: pitches[frameIndex]! / angleScale,
+    yaw: yaws[frameIndex]!,
+    pitch: pitches[frameIndex]!,
   };
 }
 

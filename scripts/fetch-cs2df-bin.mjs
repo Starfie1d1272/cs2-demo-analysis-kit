@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const CS2DF_EXACT_VERSION = '6.0.0';
+export const CS2DF_EXACT_VERSION = '6.1.0';
 export const CS2DF_RELEASE_TAG = `v${CS2DF_EXACT_VERSION}`;
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
