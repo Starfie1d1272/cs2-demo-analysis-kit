@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readStatsSdkVersion } from "../../../../scripts/build-info.mjs";
 import {
   ANALYSIS_MANIFEST,
   currentBuiltWith,
@@ -16,6 +17,16 @@ describe("analysis manifest format compatibility", () => {
     for (const source of ANALYSIS_MANIFEST.supportedFormatVersions) {
       expect(currentBuiltWith(source).formatVersion).toBe(source);
     }
+  });
+
+  it("records the installed SDK without invalidating semantically current historical facts", () => {
+    const builtWith = currentBuiltWith("cs2-demo-format/3.1");
+    expect(builtWith.statsSdkVersion).toBe(readStatsSdkVersion(process.cwd()));
+    expect(builtWith.factsRevision).toContain("tournamentStats:@cs2-toolkit/stats@0.1.1");
+    const { statsSdkVersion: _version, ...legacy } = builtWith;
+    expect(isAnalysisStale(legacy)).toBe(false);
+    expect(isAnalysisStale({ ...legacy, statsSdkVersion: "0.1.1" })).toBe(false);
+    expect(isAnalysisStale({ ...legacy, factsRevision: "older-semantic-revision" })).toBe(true);
   });
 
   it("keeps staleness tied to factsRevision for both supported formats", () => {

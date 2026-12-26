@@ -157,6 +157,10 @@ export function captureAnalysisResult(
           ? {
               formatVersion: source.builtWith.formatVersion,
               factsRevision: source.builtWith.factsRevision,
+              ...(typeof source.builtWith.statsSdkVersion === 'string' &&
+              /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(source.builtWith.statsSdkVersion)
+                ? { statsSdkVersion: source.builtWith.statsSdkVersion }
+                : {}),
             }
           : null;
       if (builtWith === null)
