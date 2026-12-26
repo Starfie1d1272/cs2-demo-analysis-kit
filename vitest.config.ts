@@ -1,6 +1,8 @@
 import { defineConfig } from "vitest/config";
+import { readStatsSdkVersion } from "./scripts/build-info.mjs";
 
 export default defineConfig({
+  define: { __STATS_SDK_VERSION__: JSON.stringify(readStatsSdkVersion(process.cwd())) },
   test: {
     include: ["packages/**/*.test.ts", "apps/**/*.test.ts", "apps/**/*.test.tsx", "scripts/**/*.test.ts"],
     environment: "node",

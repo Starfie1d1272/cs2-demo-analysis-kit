@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { getFactsStore } from "./facts-store";
 import { importDemoFile, isFactsStale, listDemoEntries, rebuildFactsFromZip, removeDemo, saveDemoEntry, updateDemoSourcePath, updateDemoTags } from "./library";
 import { matchIdForEntry } from "./demo-entry";
-import { ANALYSIS_MANIFEST } from "./analysis-manifest";
+import { ANALYSIS_MANIFEST, currentBuiltWith } from "./analysis-manifest";
 
 const samplePath = fileURLToPath(
   new URL("../../../../fixtures/input/sample-2026-05-17_de_ancient_Team_Spirit_13-10_Team_Falcons.zip", import.meta.url)
@@ -31,10 +31,17 @@ describe("Demo import / rebuild lifecycle", () => {
       expect(first.entry.builtWith?.factsRevision).toBe(ANALYSIS_MANIFEST.factsRevision);
       expect(first.entry.builtWith?.formatVersion).toBe(sourceFormatVersion);
       expect(isFactsStale(first.entry)).toBe(false);
+      expect(first.entry.builtWith?.statsSdkVersion).toBe(ANALYSIS_MANIFEST.statsSdkVersion);
 
       await updateDemoTags(id, ["edited"]);
       await updateDemoSourcePath(id, "/demos/edited.dem");
+      // A previously persisted entry can have the current semantic revision but unknown SDK provenance.
+      const { statsSdkVersion: _oldSdk, ...legacyBuiltWith } = first.entry.builtWith!;
+      const legacyEntry = (await listDemoEntries()).find(entry => entry.id === id)!;
+      await saveDemoEntry({ ...legacyEntry, builtWith: legacyBuiltWith });
       const duplicate = await importDemoFile(await sampleFile(), { tags: ["incoming"] });
+      expect(duplicate.entry.builtWith).toEqual(legacyBuiltWith);
+      expect(isFactsStale(duplicate.entry)).toBe(false);
       expect(duplicate.duplicate).toBe(true);
       expect(duplicate.entry.id).toBe(id);
       expect(duplicate.entry.tags).toEqual(expect.arrayContaining(["edited", "incoming"]));
@@ -54,10 +61,7 @@ describe("Demo import / rebuild lifecycle", () => {
       expect(reimported.entry.id).toBe(id);
       expect(reimported.entry.sourceDemPath).toBe("/demos/edited.dem");
       expect(reimported.entry.meta.matchDate).toBe("2026-09-01");
-      expect(reimported.entry.builtWith).toEqual({
-        formatVersion: sourceFormatVersion,
-        factsRevision: ANALYSIS_MANIFEST.factsRevision,
-      });
+      expect(reimported.entry.builtWith).toEqual(currentBuiltWith(sourceFormatVersion));
       expect(isFactsStale(reimported.entry)).toBe(false);
       expect(await factsStore.getRrSignalRows({ matchIds: [matchId] })).not.toHaveLength(0);
       expect(await factsStore.getPlayerPositionRounds({ matchIds: [matchId] })).not.toHaveLength(0);
@@ -69,10 +73,7 @@ describe("Demo import / rebuild lifecycle", () => {
       await factsStore.deleteMatchFacts(matchId);
       const rebuilt = await rebuildFactsFromZip(id);
       expect(rebuilt?.id).toBe(id);
-      expect(rebuilt?.builtWith).toEqual({
-        formatVersion: sourceFormatVersion,
-        factsRevision: ANALYSIS_MANIFEST.factsRevision,
-      });
+      expect(rebuilt?.builtWith).toEqual(currentBuiltWith(sourceFormatVersion));
       expect(await factsStore.getRrSignalRows({ matchIds: [matchId] })).not.toHaveLength(0);
       expect(await factsStore.getCtRotationRounds({ matchIds: [matchId] })).not.toHaveLength(0);
       expect((await listDemoEntries()).find(entry => entry.id === id)?.builtWith)

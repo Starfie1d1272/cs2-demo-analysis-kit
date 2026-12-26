@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { readBuildInfo, type BuildInfo } from '../../scripts/build-info.mjs';
+import { readBuildInfo, readStatsSdkVersion, type BuildInfo } from '../../scripts/build-info.mjs';
 import { desktopNoticeAssets } from '../../scripts/distribution-notices.mjs';
 
 const PYTHON_ROOT = resolve(__dirname, '../../python');
@@ -148,6 +148,7 @@ export default defineConfig({
     // 桌面应用版本随 vX.Y.Z tag（scripts/sync-version.mjs 写入 package.json）
     __APP_VERSION__: JSON.stringify(APP_VERSION),
     __BUILD_INFO__: JSON.stringify(BUILD_INFO),
+    __STATS_SDK_VERSION__: JSON.stringify(readStatsSdkVersion(resolve(__dirname, '../..'))),
   },
   plugins: [
     react(),

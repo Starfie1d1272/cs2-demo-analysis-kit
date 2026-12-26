@@ -3,6 +3,25 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+/** Read exact installed Stats SDK versions, rejecting inconsistent workspace producers. */
+export function readStatsSdkVersion(root) {
+  const name = '@cs2-toolkit/stats';
+  const versions = ['core', 'analytics', 'rivalhub-upload'].map((producer) => {
+    const directory = resolve(root, 'packages', producer);
+    const declared = JSON.parse(readFileSync(resolve(directory, 'package.json'), 'utf8'))
+      .dependencies[name];
+    const installed = JSON.parse(
+      readFileSync(resolve(directory, 'node_modules', name, 'package.json'), 'utf8'),
+    ).version;
+    if (installed !== declared || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(installed)) {
+      throw new Error(`Stats SDK version mismatch for ${producer}: ${declared} / ${installed}`);
+    }
+    return installed;
+  });
+  if (new Set(versions).size !== 1) throw new Error('Inconsistent Stats SDK producer versions');
+  return versions[0];
+}
+
 /** Capture once, before generated build output can change the working tree. */
 export function readBuildInfo(
   root,

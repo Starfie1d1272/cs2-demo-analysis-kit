@@ -8,3 +8,5 @@ export interface BuildInfo {
   candidateTag?: string;
 }
 export function readBuildInfo(root: string, options?: { versionSync?: string; releaseTag?: string; candidateTag?: string }): BuildInfo;
+
+export function readStatsSdkVersion(root: string): string;
