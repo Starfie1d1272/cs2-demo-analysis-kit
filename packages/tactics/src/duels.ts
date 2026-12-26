@@ -3,12 +3,11 @@ import type {
   DuelWindow,
   PackageDamage,
   PackageKill,
-  PackageShots,
   ReplayPlayerTrack,
   Vec3,
 } from '@cs2dak/contract';
 import type { TriangleBvh } from '@cs2dak/maps';
-import { decodeDelta } from '@cs2dak/contract';
+import { decodeShotTrack, decodeTrackColumns } from '@cs2dak/contract';
 import {
   decodeDuelWindow,
   frameIndexForTick,
@@ -161,18 +160,19 @@ function distribution(values: number[]): TtkDistribution {
   };
 }
 
-function flattenShots(shots: PackageShots | undefined): FlatShot[] {
+function flattenShots(pkg: DemoPackage): FlatShot[] {
+  const shots = pkg.shots;
   if (!shots) return [];
   const rows: FlatShot[] = [];
-  for (const track of shots.tracks) {
-    const trackTicks = decodeDelta(track.tick);
+  for (const raw of shots.tracks) {
+    const track = decodeShotTrack(raw, shots, pkg.players);
+    const trackTicks = track.tick;
     for (let i = 0; i < trackTicks.length; i++) {
-      const weaponIdx = track.weapon[i] ?? -1;
       rows.push({
         roundNumber: track.roundNumber,
         playerIndex: track.playerIndex,
         tick: trackTicks[i]!,
-        weapon: normalizeWeapon(weaponIdx >= 0 ? (shots.weaponDict[weaponIdx] ?? '') : ''),
+        weapon: normalizeWeapon(track.weapon[i] ?? ''),
         vx: track.vx[i] ?? 0,
         vy: track.vy[i] ?? 0,
       });
@@ -296,30 +296,25 @@ export function victimFrameInDuelWindow(
 ): { position: Vec3; yaw: number; moving: boolean } | null {
   const window = duelWindowForKill(pkg, kill);
   if (!window) return null;
-  const track = window.players.find((player) => player.playerIndex === kill.victimIndex);
+  const view = decodeDuelWindow(pkg, window);
+  const track = view.tracks.get(kill.victimIndex);
   if (!track) return null;
-  const index = Math.max(
-    0,
-    Math.min(window.frameCount - 1, Math.round((kill.tick - window.startTick) / window.tickStep)),
-  );
-  const x = decodeDelta(track.x);
-  const y = decodeDelta(track.y);
-  const z = decodeDelta(track.z);
-  const yaw = decodeDelta(track.yaw);
-  const coordScale = pkg.duels?.meta.coordScale ?? 1;
+  const index = frameIndexForTick(view, kill.tick);
+  const { x, y, z, yaw } = track;
   const prevIndex = Math.max(0, index - 1);
   const dt = Math.max(1, index - prevIndex);
-  const distance =
-    Math.hypot((x[index] ?? 0) - (x[prevIndex] ?? 0), (y[index] ?? 0) - (y[prevIndex] ?? 0)) *
-    coordScale;
+  const distance = Math.hypot(
+    (x[index] ?? 0) - (x[prevIndex] ?? 0),
+    (y[index] ?? 0) - (y[prevIndex] ?? 0),
+  );
   const tickrate = pkg.duels?.meta.sampleRate ?? tickrateOf(pkg);
   return {
     position: {
-      x: x[index] === undefined ? kill.victimPosition.x : x[index] * coordScale,
-      y: y[index] === undefined ? kill.victimPosition.y : y[index] * coordScale,
-      z: z[index] === undefined ? kill.victimPosition.z : z[index] * coordScale,
+      x: x[index] === undefined ? kill.victimPosition.x : x[index],
+      y: y[index] === undefined ? kill.victimPosition.y : y[index],
+      z: z[index] === undefined ? kill.victimPosition.z : z[index],
     },
-    yaw: (yaw[index] ?? 0) / (pkg.duels?.meta.angleScale ?? 10),
+    yaw: yaw[index] ?? 0,
     moving: (distance / dt) * tickrate > RUNNING_SPEED_THRESHOLD,
   };
 }
@@ -330,35 +325,26 @@ export function victimReplayFrame(
 ): { position: Vec3; yaw: number; moving: boolean } | null {
   const replay = replayTrackAtKill(pkg, kill);
   if (!replay) return null;
-  const angleScale = pkg.replay?.meta.angleScale ?? 10;
-  const coordScale = pkg.replay?.meta.coordScale ?? 1;
-  const xAbs = decodeDelta(replay.track.x);
-  const yAbs = decodeDelta(replay.track.y);
-  const zAbs = decodeDelta(replay.track.z);
-  const yawAbs = decodeDelta(replay.track.yaw);
+  if (!pkg.replay) return null;
+  const {
+    x: xAbs,
+    y: yAbs,
+    z: zAbs,
+    yaw: yawAbs,
+  } = decodeTrackColumns(replay.track, pkg.replay.meta);
   const prevIndex = Math.max(0, replay.frameIndex - 1);
   const position = {
-    x:
-      xAbs[replay.frameIndex] === undefined
-        ? kill.victimPosition.x
-        : xAbs[replay.frameIndex] * coordScale,
-    y:
-      yAbs[replay.frameIndex] === undefined
-        ? kill.victimPosition.y
-        : yAbs[replay.frameIndex] * coordScale,
-    z:
-      zAbs[replay.frameIndex] === undefined
-        ? kill.victimPosition.z
-        : zAbs[replay.frameIndex] * coordScale,
+    x: xAbs[replay.frameIndex] === undefined ? kill.victimPosition.x : xAbs[replay.frameIndex],
+    y: yAbs[replay.frameIndex] === undefined ? kill.victimPosition.y : yAbs[replay.frameIndex],
+    z: zAbs[replay.frameIndex] === undefined ? kill.victimPosition.z : zAbs[replay.frameIndex],
   };
-  const distance =
-    Math.hypot(
-      (xAbs[replay.frameIndex] ?? 0) - (xAbs[prevIndex] ?? 0),
-      (yAbs[replay.frameIndex] ?? 0) - (yAbs[prevIndex] ?? 0),
-    ) * coordScale;
+  const distance = Math.hypot(
+    (xAbs[replay.frameIndex] ?? 0) - (xAbs[prevIndex] ?? 0),
+    (yAbs[replay.frameIndex] ?? 0) - (yAbs[prevIndex] ?? 0),
+  );
   return {
     position,
-    yaw: (yawAbs[replay.frameIndex] ?? 0) / angleScale,
+    yaw: yawAbs[replay.frameIndex] ?? 0,
     moving: distance * (pkg.replay?.meta.sampleRate ?? 8) > RUNNING_SPEED_THRESHOLD,
   };
 }
@@ -536,7 +522,7 @@ export function buildDuelsSignals(
   const resolver = createResolverFromPackage(pkg);
   const tickrate = tickrateOf(pkg);
   const ctx: VisibilityContext = { pkg, visibility: options.visibility };
-  const shots = flattenShots(pkg.shots);
+  const shots = flattenShots(pkg);
   const damages = activePhaseDamages(pkg);
   const engagements = buildEngagements(damages, pkg, shots, tickrate);
   const records = pkg.kills

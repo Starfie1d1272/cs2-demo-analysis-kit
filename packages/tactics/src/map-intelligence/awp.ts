@@ -1,4 +1,4 @@
-import { decodeDelta, FLAG_ALIVE, type DemoPackage } from '@cs2dak/contract';
+import { decodeShotTrack, FLAG_ALIVE, type DemoPackage } from '@cs2dak/contract';
 import {
   replayWeaponAt,
   type ReplayRoundContext,
@@ -53,13 +53,11 @@ export function extractAwpRoundFacts(
   const shotTrack = pkg.shots?.tracks.find(
     (row) => row.roundNumber === roundNumber && row.playerIndex === playerIndex,
   );
-  const awpShots = shotTrack
-    ? decodeDelta(shotTrack.tick).filter((_, index) =>
-        isAwp(pkg.shots?.weaponDict[shotTrack.weapon[index] ?? -1]),
-      ).length
-    : pkg.shots
-      ? 0
-      : null;
+  const awpShots = !pkg.shots
+    ? null
+    : shotTrack
+      ? decodeShotTrack(shotTrack, pkg.shots, pkg.players).weapon.filter(isAwp).length
+      : 0;
   const awpKills = pkg.kills
     .filter((kill) => kill.roundNumber === roundNumber && kill.killerIndex === playerIndex)
     .filter((kill) => isAwp(kill.weapon)).length;

@@ -1,6 +1,6 @@
 import { EYE_HEIGHT, TARGET_HEIGHT } from '@cs2dak/maps';
 import type { DemoPackage, DuelWindow, PackageGrenade } from '@cs2dak/contract';
-import { decodeDelta } from '@cs2dak/contract';
+import { decodeTrackColumns } from '@cs2dak/contract';
 import { staticLineOfSight, type TriangleBvh, type Vec3 } from '@cs2dak/maps';
 
 /**
@@ -43,24 +43,6 @@ export interface DuelWindowView {
 
 const viewCache = new WeakMap<DuelWindow, DuelWindowView>();
 
-function decodeTrack(
-  track: DuelWindow['players'][number],
-  coordScale: number,
-  angleScale: number,
-): DecodedTrack {
-  const scaleAngle = (arr: number[], by: number) => arr.map((value) => value / by);
-  return {
-    playerIndex: track.playerIndex,
-    x: decodeDelta(track.x).map((value) => value * coordScale),
-    y: decodeDelta(track.y).map((value) => value * coordScale),
-    z: decodeDelta(track.z).map((value) => value * coordScale),
-    yaw: scaleAngle(decodeDelta(track.yaw), angleScale),
-    pitch: scaleAngle(decodeDelta(track.pitch), angleScale),
-    hp: [...track.hp],
-    flash: [...track.flash],
-  };
-}
-
 /** 解码一个 duel 窗口的全部玩家轨迹（按 pkg 内 window 实例记忆化）。 */
 export function decodeDuelWindow(pkg: DemoPackage, window: DuelWindow): DuelWindowView {
   const cached = viewCache.get(window);
@@ -69,7 +51,7 @@ export function decodeDuelWindow(pkg: DemoPackage, window: DuelWindow): DuelWind
   const angleScale = pkg.duels?.meta.angleScale ?? 10;
   const tracks = new Map<number, DecodedTrack>();
   for (const track of window.players)
-    tracks.set(track.playerIndex, decodeTrack(track, coordScale, angleScale));
+    tracks.set(track.playerIndex, decodeTrackColumns(track, { coordScale, angleScale }));
   const view: DuelWindowView = {
     window,
     startTick: window.startTick,

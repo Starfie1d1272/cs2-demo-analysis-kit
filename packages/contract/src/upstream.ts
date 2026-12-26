@@ -120,3 +120,13 @@ export type DuelPlayerTrack = z.infer<typeof duelPlayerTrackSchema>;
 export type DuelAnchor = z.infer<typeof duelAnchorSchema>;
 export type PackageWeaponSpan = z.infer<typeof weaponSpanRowSchema>;
 export type PackageWeapons = z.infer<typeof weaponsSchema>;
+
+export {
+  decodeTrackColumns,
+  decodeReplayTrack,
+  decodeDuelTrack,
+  decodeShotTrack,
+  decodeReplayFlags,
+  decodePosture,
+  decodeProjectile,
+} from 'cs2-demo-format/consumer';

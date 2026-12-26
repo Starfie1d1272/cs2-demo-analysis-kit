@@ -1,4 +1,4 @@
-import { decodeDelta, type DemoPackage, type Side, type TeamKey } from '@cs2dak/contract';
+import { decodeTrackColumns, type DemoPackage, type Side, type TeamKey } from '@cs2dak/contract';
 import { calloutNear, type CalloutGrid, type Vec3 } from '@cs2dak/maps';
 
 /**
@@ -34,7 +34,7 @@ export function createReplayRoundContext(
 ): ReplayRoundContext | null {
   const replayRound = pkg.replay?.rounds.find((row) => row.roundNumber === round.roundNumber);
   if (!pkg.replay || !replayRound) return null;
-  const scale = pkg.replay.meta.coordScale;
+  const { meta } = pkg.replay;
   return {
     round,
     startTick: replayRound.startTick,
@@ -44,6 +44,7 @@ export function createReplayRoundContext(
     weaponDict: pkg.replay.weaponDict,
     tracks: replayRound.players.map((track) => {
       const player = pkg.players[track.playerIndex];
+      const { x, y, z } = decodeTrackColumns(track, meta);
       const teamKey = player?.teamKey ?? null;
       const side =
         teamKey === 'teamA' ? round.teamASide : teamKey === 'teamB' ? round.teamBSide : null;
@@ -52,9 +53,9 @@ export function createReplayRoundContext(
         teamKey,
         side,
         steamId64: player?.steamId64 ?? null,
-        x: decodeDelta(track.x).map((value) => value * scale),
-        y: decodeDelta(track.y).map((value) => value * scale),
-        z: decodeDelta(track.z).map((value) => value * scale),
+        x,
+        y,
+        z,
         flags: track.flags,
         place: track.place,
         weapon: track.weapon,

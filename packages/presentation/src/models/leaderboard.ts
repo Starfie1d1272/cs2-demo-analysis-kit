@@ -75,13 +75,19 @@ export const seasonLeaderboardRowSchema = z.object({
 });
 
 export const seasonLeaderboardModelSchema = z.object({
-  version: z.literal('cs2-demo-analysis-kit/leaderboard-0.1'),
+  version: z.literal('cs2-demo-analysis-kit/leaderboard-0.2'),
   weightsVersion: z.string(),
   matchCount: z.number().int().nonnegative(),
   provenance: z.object({
     cohortVersion: z.string(),
-    sourceSchemaVersion: z.string(),
-    matches: z.array(z.object({ matchId: z.string(), sourceDemoHash: z.string().nullable() })),
+    sourceSchemaVersions: z.array(z.string()),
+    matches: z.array(
+      z.object({
+        matchId: z.string(),
+        sourceDemoHash: z.string().nullable(),
+        sourceSchemaVersion: z.string().nullable(),
+      }),
+    ),
   }),
   views: z.array(leaderboardViewSchema),
   rows: z.array(seasonLeaderboardRowSchema),

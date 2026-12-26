@@ -20,7 +20,7 @@ export function buildSeasonLeaderboardModel(bundle: SeasonCohortBundle): SeasonL
   }));
 
   return seasonLeaderboardModelSchema.parse({
-    version: 'cs2-demo-analysis-kit/leaderboard-0.1',
+    version: 'cs2-demo-analysis-kit/leaderboard-0.2',
     weightsVersion: bundle.weightsVersion,
     matchCount: bundle.matchCount,
     provenance: bundle.provenance,

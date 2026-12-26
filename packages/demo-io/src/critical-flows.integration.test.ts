@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import JSZip from "jszip";
 import { beforeAll, expect, it } from "vitest";
-import { buildPlayerRoundPerformanceFacts } from "@cs2dak/core";
+import { buildPlayerRoundPerformanceFacts,normalizeDemoPackage,parsePackageJson } from "@cs2dak/core";
 import { deriveRRSignals } from "@cs2dak/analytics";
-import { analyzeDemoPackage, buildRatingSpatialContext } from "@cs2dak/pipeline";
+import { analyzeDemoPackage, buildRatingSpatialContext,buildSeasonCohort } from "@cs2dak/pipeline";
+import { demoPackageSchema } from "@cs2dak/contract";
 import { loadDemoPackageFromZip } from "./index.js";
 import { extractMatchMapIntelligenceFacts } from "@cs2dak/tactics";
 
@@ -101,4 +102,43 @@ it("reusing the same Ancient package and real nav facade cannot mutate prior CT 
   const snapshot = structuredClone(first.ctRotationRounds);
   const repeated = extractMatchMapIntelligenceFacts(pkg, { matchId: "ancient" });
   expect(repeated.ctRotationRounds).toEqual(snapshot);
+});
+
+it("keeps future-minor facts and strings intact while isolating invalid optional columns", async () => {
+  const zip = await archive();
+  const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"));
+  manifest.schemaVersion = "cs2-demo-format/3.99";
+  manifest.files.future = "unregistered.json";
+  zip.file("manifest.json", JSON.stringify(manifest));
+  const players = JSON.parse(await zip.file(manifest.files.players)!.async("string"));
+  players[0].name = "NaN";
+  zip.file(manifest.files.players, JSON.stringify(players));
+  zip.file(manifest.files.replay, '{"rounds":[]}');
+  const shots = JSON.parse(await zip.file(manifest.files.shots)!.async("string"));
+  shots.tracks[0].playerIndex = players.length;
+  zip.file(manifest.files.shots, JSON.stringify(shots));
+  const buffer = await encoded(zip);
+  const stages: string[] = [];
+  const pkg = await loadDemoPackageFromZip(buffer, {onDiagnostic: d => stages.push(d.stage)});
+  expect(pkg.replay).toBeUndefined();
+  expect(stages).toContain("package.optional.replay.validate");
+  expect(stages).toContain("package.optional.shots.validate");
+  expect(pkg.shots).toBeUndefined();
+  expect(() => normalizeDemoPackage({...pkg,shots})).toThrow();
+  expect(pkg.players[0]?.name).toBe("NaN");
+  expect(parsePackageJson('{"name":"NaN"}')).toEqual({name:"NaN"});
+  expect(() => parsePackageJson('{"n":NaN}')).toThrow(SyntaxError);
+  const evidence = await loadDemoPackageFromZip(buffer, {profile:"evidence"});
+  expect(evidence.kills).toEqual(pkg.kills);
+  expect(evidence.duels).toBeUndefined();
+  expect(analyzeDemoPackage(evidence).sourceSchemaVersion).toBe(manifest.schemaVersion);
+  const { kills, ...missing } = pkg;
+  expect(kills.length).toBeGreaterThan(0);
+  expect(demoPackageSchema.safeParse(missing).success).toBe(false);
+  expect(normalizeDemoPackage({...pkg,kills:[]}).kills).toEqual([]);
+  expect(() => normalizeDemoPackage({...pkg,duels:{windows:[]}})).toThrow();
+  const other = await loadDemoPackageFromZip(bytes,{profile:"evidence"});
+  const cohort=buildSeasonCohort([{matchId:"future",pkg:evidence},{matchId:"old",pkg:other}]);
+  expect(cohort.provenance.sourceSchemaVersions).toEqual([other.manifest.schemaVersion, manifest.schemaVersion]);
+  expect(cohort.provenance.matches.map(m=>m.sourceSchemaVersion)).toEqual([manifest.schemaVersion,other.manifest.schemaVersion]);
 });

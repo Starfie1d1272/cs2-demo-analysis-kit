@@ -327,8 +327,10 @@ class UploaderApi:
             raise ValueError("INVALID_IMPORT_ID：网站返回的归档导入 ID 无效") from exc
         if not isinstance(demo_sha256, str) or not SHA256.fullmatch(demo_sha256):
             raise ValueError("INVALID_DEMO_SHA256：Demo SHA-256 格式无效")
-        if schema_version not in {"cs2-demo-format/3.0", "cs2-demo-format/3.1"}:
-            raise ValueError("INVALID_ZIP_MANIFEST：仅支持 3.0 和 3.1 ZIP")
+        if not isinstance(schema_version, str) or not re.fullmatch(
+            r"cs2-demo-format/3\.[0-9]+", schema_version
+        ):
+            raise ValueError("INVALID_ZIP_MANIFEST：仅支持 3.x ZIP")
         if not isinstance(exporter_version, str) or not re.fullmatch(
             r"[!-~]+/[!-~]+", exporter_version
         ):

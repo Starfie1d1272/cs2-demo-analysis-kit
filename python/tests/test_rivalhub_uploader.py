@@ -86,7 +86,10 @@ def test_file_hash_chunks_and_cleanup(api, tmp_path, monkeypatch):
     assert source.read_bytes() == b"raw demo"
 
 
-@pytest.mark.parametrize("schema", ["cs2-demo-format/3.0", "cs2-demo-format/3.1"])
+@pytest.mark.parametrize(
+    "schema",
+    ["cs2-demo-format/3.0", "cs2-demo-format/3.1", "cs2-demo-format/3.2", "cs2-demo-format/3.99"],
+)
 def test_zip_selection_hash_copy_and_archive_upload(api, tmp_path, monkeypatch, schema):
     import webview
     from webview.util import parse_file_type

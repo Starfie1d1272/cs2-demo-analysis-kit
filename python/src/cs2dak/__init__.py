@@ -7,4 +7,4 @@ exporter) around cs2df — the external cs2-demo-format v3 export pipeline.
 __version__ = "0.8.14"
 
 # The contract this package targets. Matches cs2-demo-format manifest.
-SCHEMA_VERSION = "cs2-demo-format/3.0"
+SCHEMA_VERSION = "cs2-demo-format/3.2"

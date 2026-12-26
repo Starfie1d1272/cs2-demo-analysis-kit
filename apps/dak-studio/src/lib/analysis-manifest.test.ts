@@ -6,12 +6,13 @@ import {
 } from "./analysis-manifest";
 
 describe("analysis manifest format compatibility", () => {
-  it("supports both v3.0 and v3.1 while preferring v3.1 for export", () => {
+  it("lists known 3.x versions and prefers 3.2 for export", () => {
     expect(ANALYSIS_MANIFEST.supportedFormatVersions).toEqual([
       "cs2-demo-format/3.0",
       "cs2-demo-format/3.1",
+      "cs2-demo-format/3.2",
     ]);
-    expect(ANALYSIS_MANIFEST.preferredFormatVersion).toBe("cs2-demo-format/3.1");
+    expect(ANALYSIS_MANIFEST.preferredFormatVersion).toBe("cs2-demo-format/3.2");
     for (const source of ANALYSIS_MANIFEST.supportedFormatVersions) {
       expect(currentBuiltWith(source).formatVersion).toBe(source);
     }

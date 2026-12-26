@@ -72,22 +72,49 @@ export const seasonPlayerRowSchema = z.object({
   ),
 });
 
-export const seasonCohortBundleSchema = z.object({
-  version: z.literal('cs2-demo-analysis-kit/cohort-1.0'),
+const sourceVersion = z.string().regex(/^cs2-demo-format\/3\.\d+$/);
+const matchSource = z.object({ matchId: z.string(), sourceDemoHash: z.string().nullable() });
+const cohortFields = {
   matchCount: z.number().int().nonnegative(),
   players: z.array(seasonPlayerRowSchema),
   weightsVersion: z.string(),
-  provenance: z.object({
-    cohortVersion: z.literal('cs2-demo-analysis-kit/cohort-1.0'),
-    sourceSchemaVersion: z.enum(['cs2-demo-format/3.0', 'cs2-demo-format/3.1']),
-    matches: z.array(
-      z.object({
-        matchId: z.string(),
-        sourceDemoHash: z.string().nullable(),
+};
+const current = z.literal('cs2-demo-analysis-kit/cohort-2.0');
+const legacy = z.literal('cs2-demo-analysis-kit/cohort-1.0');
+export const seasonCohortBundleSchema = z
+  .discriminatedUnion('version', [
+    z.object({
+      ...cohortFields,
+      version: current,
+      provenance: z.object({
+        cohortVersion: current,
+        sourceSchemaVersions: z.array(sourceVersion),
+        matches: z.array(matchSource.extend({ sourceSchemaVersion: sourceVersion.nullable() })),
       }),
-    ),
-  }),
-});
+    }),
+    z.object({
+      ...cohortFields,
+      version: legacy,
+      provenance: z.object({
+        cohortVersion: legacy,
+        sourceSchemaVersion: sourceVersion,
+        matches: z.array(matchSource),
+      }),
+    }),
+  ])
+  .transform((bundle) => {
+    if (bundle.version === 'cs2-demo-analysis-kit/cohort-2.0') return bundle;
+    // v1 stored a single package-wide claim, often hardcoded. Never assign it to individual matches.
+    return {
+      ...bundle,
+      version: current.value,
+      provenance: {
+        cohortVersion: current.value,
+        sourceSchemaVersions: [bundle.provenance.sourceSchemaVersion],
+        matches: bundle.provenance.matches.map((m) => ({ ...m, sourceSchemaVersion: null })),
+      },
+    };
+  });
 
 export type SeasonPlayerRow = z.infer<typeof seasonPlayerRowSchema>;
 export type SeasonCohortBundle = z.infer<typeof seasonCohortBundleSchema>;

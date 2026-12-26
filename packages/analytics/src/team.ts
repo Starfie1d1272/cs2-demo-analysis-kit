@@ -361,6 +361,7 @@ export function buildTeamComparison(
         ? [
             {
               matchId,
+              sourceSchemaVersion: pkg.manifest.schemaVersion,
               sourceDemoHash: pkg.manifest.demo?.hash ?? null,
               steamId64: player.steamId64,
               playerName: player.name,

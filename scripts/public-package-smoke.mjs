@@ -177,8 +177,9 @@ try {
         for (const file of walk(installed).filter((f) => /\.(js|d\.ts)$/.test(f))) {
           for (const { specifier } of packageImports(readFileSync(file, 'utf8'), file)) {
             assert.ok(
-              !specifier.startsWith('cs2-demo-format/'),
-              `${file}: facts artifact must not import cs2-demo-format subpath ${specifier}`,
+              !specifier.startsWith('cs2-demo-format/') ||
+                (n === 'contract' && specifier === 'cs2-demo-format/consumer'),
+              `${file}: facts artifact imports a forbidden format subpath ${specifier}`,
             );
           }
         }

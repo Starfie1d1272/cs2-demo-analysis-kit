@@ -9,7 +9,7 @@ import { MAP_INTELLIGENCE_FACT_VERSION, TACTICAL_FACT_VERSION } from '@cs2dak/ta
  * - `factsRevision` 不一致 → facts 派生口径或存储形状变了，从已持久化的 v3 ZIP **重榨 facts** 即可
  *   （不需要 .dem / cs2df，见 library.ts 的 rebuildFactsFromZip）。任一 facts 口径变更
  *   （新增"最佳闪光"等）都体现为对应 producer version 或 storage version 变化。
- * - `formatVersion` 不在 `supportedFormatVersions` → ZIP 合同不受支持，必须从 .dem 重新 export；
+ * - `supportedFormatVersions` 列出已知版本，实际读取由格式层校验 3.x；
  *   `preferredFormatVersion` 表示导出器首选格式，来源版本取自 ZIP。
  *
  * `appVersion` 经 vite define `__APP_VERSION__` 注入；node 测试环境无此 define，用 typeof
@@ -21,7 +21,7 @@ declare const __APP_VERSION__: string;
 const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '0.0.0-dev';
 
 /** facts 行/命名空间及持久观察有效性语义版本；改变时递增。 */
-export const FACTS_STORAGE_VERSION = 8;
+export const FACTS_STORAGE_VERSION = 9;
 
 /** 当前 facts producer 版本集合；新增 producer 时在此显式登记。 */
 export const FACTS_PRODUCER_VERSIONS = {
@@ -41,10 +41,14 @@ export const FACTS_REVISION = [
 ].join('|');
 
 export const ANALYSIS_MANIFEST = {
-  /** 可读取的 v3 ZIP 合同版本；不在其中 → 需要从 .dem 重新 export（cs2df）。 */
-  supportedFormatVersions: ['cs2-demo-format/3.0', 'cs2-demo-format/3.1'] as const,
+  /** 已知 v3 ZIP 版本；其余 3.x 可选扩展交给格式读取器判断。 */
+  supportedFormatVersions: [
+    'cs2-demo-format/3.0',
+    'cs2-demo-format/3.1',
+    'cs2-demo-format/3.2',
+  ] as const,
   /** 导出器首选生成的 ZIP 合同版本。 */
-  preferredFormatVersion: 'cs2-demo-format/3.1' as const,
+  preferredFormatVersion: 'cs2-demo-format/3.2' as const,
   /** facts 存储与 producer revision；不一致 → 从已存 ZIP 重榨 facts 即可。 */
   factsRevision: FACTS_REVISION,
   /** 报告模板版本。 */

@@ -80,7 +80,7 @@ export const playerScoreboardRowSchema = z.object({
 
 export const analysisProvenanceSchema = z.object({
   analysisVersion: z.string(),
-  sourceSchemaVersion: z.enum(['cs2-demo-format/3.0', 'cs2-demo-format/3.1']),
+  sourceSchemaVersion: z.string().regex(/^cs2-demo-format\/3\.\d+$/),
   sourceDemoHash: z.string().nullable(),
   exporter: z.object({ name: z.string(), version: z.string() }),
   parser: z.object({ name: z.string(), version: z.string() }),
@@ -92,7 +92,7 @@ export const analysisProvenanceSchema = z.object({
 
 export const analysisBundleSchema = z.object({
   version: z.literal('cs2-demo-analysis-kit/2.0'),
-  sourceSchemaVersion: z.enum(['cs2-demo-format/3.0', 'cs2-demo-format/3.1']),
+  sourceSchemaVersion: z.string().regex(/^cs2-demo-format\/3\.\d+$/),
   provenance: analysisProvenanceSchema,
   mapName: z.string(),
   tickrate: z.number().int().positive(),

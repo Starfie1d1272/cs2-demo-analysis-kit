@@ -139,7 +139,7 @@ core 单场 detection + 显式 stable identity
 
 ## 编译分发
 
-contract 直接依赖标准编译发布的 `cs2-demo-format`（仅根入口；`jszip` 为可选 peer），rating 直接依赖标准编译发布的 `@rivalhub/rival-rating`。外部 strict NodeNext 消费检查覆盖完整声明闭包，确保基础事实安装树不含 `jszip` 或 `/parser` 子路径，UI 安装树与浏览器产物继续隔离格式和分析依赖。
+contract 直接依赖标准编译发布的 `cs2-demo-format`（根入口和 /consumer；`jszip` 为可选 peer），rating 直接依赖标准编译发布的 `@rivalhub/rival-rating`。外部 strict NodeNext 消费检查覆盖完整声明闭包，确保基础事实安装树不含 `jszip` 或 `/parser` 子路径，UI 安装树与浏览器产物继续隔离格式和分析依赖。
 
 ### Studio 分析事实与缓存版本
 

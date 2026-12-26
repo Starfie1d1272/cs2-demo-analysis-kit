@@ -127,6 +127,7 @@ export function buildMatchRecords(
         playerKey: playerKeyFor(player),
         steamId64: player.steamId64,
         playerName: player.name,
+        sourceSchemaVersion: pkg.manifest.schemaVersion,
         sourceDemoHash: pkg.manifest.demo?.hash ?? null,
         teamKey: player.teamKey,
         signals,

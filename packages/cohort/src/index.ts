@@ -33,6 +33,8 @@ export interface SeasonCohortOptions {
 
 export interface SeasonCohortFactRow {
   matchId: string;
+  /** Absent on legacy persisted fact rows. */
+  sourceSchemaVersion?: string | null;
   sourceDemoHash: string | null;
   steamId64: string;
   playerName: string;
@@ -77,7 +79,21 @@ export function buildSeasonCohortFromRows(
   const identityMap = opts.identityMap ?? {};
   const players = new Map<string, PlayerAccumulator>();
 
+  const matches = new Map<
+    string,
+    { matchId: string; sourceDemoHash: string | null; sourceSchemaVersion: string | null }
+  >();
   for (const row of rows) {
+    const { matchId, sourceDemoHash, sourceSchemaVersion } = row;
+    const known = matches.get(matchId)?.sourceSchemaVersion;
+    if (known && sourceSchemaVersion && known !== sourceSchemaVersion)
+      throw new Error(`Conflicting source versions for match ${matchId}`);
+    matches.set(matchId, {
+      matchId,
+      sourceDemoHash,
+      sourceSchemaVersion: sourceSchemaVersion ?? known ?? null,
+    });
+
     const identity = resolveIdentity(row.steamId64, identityMap);
 
     const acc = getOrInit(players, identity.playerKey, () => ({
@@ -138,23 +154,19 @@ export function buildSeasonCohortFromRows(
   );
 
   return seasonCohortBundleSchema.parse({
-    version: 'cs2-demo-analysis-kit/cohort-1.0',
+    version: 'cs2-demo-analysis-kit/cohort-2.0',
     matchCount: opts.matchCount ?? new Set(rows.map((row) => row.matchId)).size,
     weightsVersion: `${rrWeights.version}+${valueWeights.version}+${prismWeights.version}`,
     provenance: {
-      cohortVersion: 'cs2-demo-analysis-kit/cohort-1.0',
-      sourceSchemaVersion: 'cs2-demo-format/3.0',
-      matches: [
-        ...new Map(
-          rows.map((row) => [
-            row.matchId,
-            {
-              matchId: row.matchId,
-              sourceDemoHash: row.sourceDemoHash,
-            },
-          ]),
-        ).values(),
-      ],
+      cohortVersion: 'cs2-demo-analysis-kit/cohort-2.0',
+      sourceSchemaVersions: [
+        ...new Set(
+          [...matches.values()].flatMap((m) =>
+            m.sourceSchemaVersion === null ? [] : [m.sourceSchemaVersion],
+          ),
+        ),
+      ].sort(),
+      matches: [...matches.values()],
     },
     players: seasonRows.map((row) => {
       const balanced = balancedByKey.get(row.acc.playerKey)!;
@@ -202,7 +214,7 @@ function aggregateAccountSignals(steamId64: string, rows: RRSignals[]): RRSignal
   return {
     steamId64,
     rounds: sum(rows, (row) => row.rounds),
-    sourceVersion: 'cs2-demo-analysis-kit/cohort-1.0',
+    sourceVersion: 'cs2-demo-analysis-kit/cohort-2.0',
     combat: {
       kills: sum(rows, (row) => row.combat.kills),
       deaths: sum(rows, (row) => row.combat.deaths),

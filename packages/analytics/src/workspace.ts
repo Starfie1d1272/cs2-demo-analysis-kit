@@ -17,7 +17,12 @@ import {
   type WorkspaceReplayDamageEvent,
   type WorkspaceSpatialPoint,
 } from '@cs2dak/presentation';
-import { decodeDelta } from '@cs2dak/contract';
+import {
+  decodeReplayTrack,
+  decodeProjectile,
+  decodeShotTrack,
+  decodeReplayFlags,
+} from '@cs2dak/contract';
 
 import {
   groupBy,
@@ -875,20 +880,22 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
   const matchId = `${pkg.match.mapName}:${pkg.manifest.demo.hash ?? pkg.manifest.demo.sourceFileName ?? 'match'}`;
   const shotStream = pkg.shots;
   const shotsByRound = new Map<number, WorkspaceReplayShotEvent[]>();
-  for (const track of shotStream?.tracks ?? []) {
-    const playerSteamId64 = pkg.players[track.playerIndex]?.steamId64;
-    if (!playerSteamId64) continue;
-    const shots = shotsByRound.get(track.roundNumber) ?? [];
-    decodeDelta(track.tick).forEach((tick, index) => {
-      if (!Number.isInteger(tick) || tick <= 0) return;
-      shots.push({
-        tick,
-        playerSteamId64,
-        weapon: shotStream?.weaponDict[track.weapon[index]] ?? null,
+  if (shotStream)
+    for (const raw of shotStream.tracks) {
+      const track = decodeShotTrack(raw, shotStream, pkg.players);
+      const playerSteamId64 = track.player.steamId64;
+      if (!playerSteamId64) continue;
+      const shots = shotsByRound.get(track.roundNumber) ?? [];
+      track.tick.forEach((tick, index) => {
+        if (!Number.isInteger(tick) || tick <= 0) return;
+        shots.push({
+          tick,
+          playerSteamId64,
+          weapon: track.weapon[index] ?? null,
+        });
       });
-    });
-    shotsByRound.set(track.roundNumber, shots);
-  }
+      shotsByRound.set(track.roundNumber, shots);
+    }
   const damagesByRound = groupBy(pkg.damages, (damage) => damage.roundNumber);
   const { tradeKills } = deriveKillTrades(pkg);
   const killsByRound = groupBy(pkg.kills, (k) => k.roundNumber);
@@ -911,6 +918,7 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
   let hasDefuseKit = false;
   const rounds = replay.rounds.map((roundRow) => {
     const sourceRound = roundsByNumber.get(roundRow.roundNumber);
+    const tracks = roundRow.players.map((track) => decodeReplayTrack(track, replay, pkg.players));
     const sideForTeam = (teamKey: TeamKey | null | undefined) => {
       if (!sourceRound || !teamKey) return null;
       return teamKey === 'teamA' ? sourceRound.teamASide : sourceRound.teamBSide;
@@ -962,15 +970,15 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
         effectZ: row.effectPosition.z,
       })),
       // v2.3+ 导出包才带飞行轨迹；旧包置空，渲染端按"无数据"处理
-      // v3 起 x/y/z 为差分编码（首元素绝对值 + 后续 delta），前缀和解码后 × coordScale 还原游戏单位
-      projectiles: (roundRow.projectiles ?? []).map((proj) => ({
-        grenade: proj.grenade,
-        throwerIndex: proj.throwerIndex ?? null,
-        startTick: proj.startTick,
-        x: decodeDelta(proj.x).map((v) => v * (replay.meta.coordScale || 1)),
-        y: decodeDelta(proj.y).map((v) => v * (replay.meta.coordScale || 1)),
-        z: decodeDelta(proj.z ?? []).map((v) => v * (replay.meta.coordScale || 1)),
-      })),
+      projectiles: roundRow.projectiles.map((proj) => {
+        const { grenade, throwerIndex, startTick, x, y, z } = decodeProjectile(
+          proj,
+          roundRow,
+          replay,
+          pkg.players,
+        );
+        return { grenade, throwerIndex, startTick, x, y, z };
+      }),
       bomb: buildRoundBomb(bombsByRound.get(roundRow.roundNumber) ?? []),
       groundBombs: buildGroundBombs(
         bombsByRound.get(roundRow.roundNumber) ?? [],
@@ -980,45 +988,36 @@ function buildWorkspaceReplay(pkg: DemoPackage) {
       ),
       groundDefusers: buildGroundDefusers(
         roundRow,
-        replay.meta.coordScale || 1,
+        tracks,
         sourceRound?.freezeEndTick ?? roundRow.startTick,
         targetEndTick ??
           officialEndTick ??
           roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
       ),
-      players: roundRow.players.map((player) => {
-        // v3 起 x/y/z/yaw 为差分编码，flash 改为独立列（0.1 秒单位，flags 不再含致盲位）
-        const coordScale = replay.meta.coordScale || 1;
-        const angleScale = replay.meta.angleScale || 1;
-        const xs = decodeDelta(player.x);
-        const ys = decodeDelta(player.y);
-        const zs = decodeDelta(player.z);
-        const yaws = decodeDelta(player.yaw);
-        const replayPlayer = pkg.players[player.playerIndex];
+      players: tracks.map((player) => {
+        const replayPlayer = player.player;
         const economy = economyByRoundPlayer.get(`${roundRow.roundNumber}:${player.playerIndex}`);
         // 此位选手本回合是否戴头盔（player-economies 逐回合数据，全帧相同）
         const hasHelmet = economy?.hasHelmet ?? false;
         const loadout = loadoutForEconomy(economy);
         const frames: WorkspaceReplayFrame[] = [];
         for (let index = 0; index < roundRow.frameCount; index += 1) {
-          const flags = player.flags[index] ?? 0;
+          const flags = decodeReplayFlags(player.flags[index] ?? 0);
           const frame = {
             tick: roundRow.startTick + index * roundRow.tickStep,
-            x: (xs[index] ?? 0) * coordScale,
-            y: (ys[index] ?? 0) * coordScale,
-            z: (zs[index] ?? 0) * coordScale,
-            yaw: (yaws[index] ?? 0) / angleScale,
+            x: player.x[index] ?? 0,
+            y: player.y[index] ?? 0,
+            z: player.z[index] ?? 0,
+            yaw: player.yaw[index] ?? 0,
             hp: player.hp[index] ?? 0,
             armor: player.armor?.[index] ?? 0,
-            weapon: weaponNameForIndex(replay.weaponDict, player.weapon[index] ?? -1),
-            grenades: normalizeHeldGrenades(
-              (player as { grenades?: unknown[][] }).grenades?.[index],
-            ),
-            alive: (flags & 1) !== 0,
+            weapon: weaponName(player.weapon[index] ?? null),
+            grenades: normalizeHeldGrenades(player.grenades[index]),
+            alive: flags.alive,
             flashed: (player.flash?.[index] ?? 0) > 0,
             flashRemainingSeconds: Math.max(0, (player.flash?.[index] ?? 0) / 10),
-            hasDefuseKit: (flags & 4) !== 0,
-            hasBomb: (flags & 2) !== 0,
+            hasDefuseKit: flags.hasDefuseKit,
+            hasBomb: flags.hasBomb,
             hasHelmet,
           };
           if (frame.hasDefuseKit) {
@@ -1138,34 +1137,24 @@ function buildGroundBombs(
  */
 function buildGroundDefusers(
   roundRow: NonNullable<DemoPackage['replay']>['rounds'][number],
-  coordScale: number,
+  decoded: ReturnType<typeof decodeReplayTrack>[],
   freezeEndTick: number,
   roundEndTick: number,
 ): WorkspaceReplayRound['groundDefusers'] {
-  const decoded = roundRow.players.map((p) => ({
-    x: decodeDelta(p.x),
-    y: decodeDelta(p.y),
-    z: decodeDelta(p.z),
-    flags: p.flags,
-  }));
   const result: WorkspaceReplayRound['groundDefusers'] = [];
   const active: Array<{ startTick: number; x: number; y: number; z: number }> = [];
   for (let i = 1; i < roundRow.frameCount; i += 1) {
     const tick = roundRow.startTick + i * roundRow.tickStep;
     if (tick < freezeEndTick) continue;
     for (const p of decoded) {
-      const prev = p.flags[i - 1] ?? 0;
-      const cur = p.flags[i] ?? 0;
-      const prevAlive = (prev & 1) !== 0;
-      const prevKit = (prev & 4) !== 0;
-      const curAlive = (cur & 1) !== 0;
-      const curKit = (cur & 4) !== 0;
+      const { alive: prevAlive, hasDefuseKit: prevKit } = decodeReplayFlags(p.flags[i - 1] ?? 0);
+      const { alive: curAlive, hasDefuseKit: curKit } = decodeReplayFlags(p.flags[i] ?? 0);
       if (prevAlive && prevKit && !curAlive) {
         active.push({
           startTick: tick,
-          x: (p.x[i - 1] ?? 0) * coordScale,
-          y: (p.y[i - 1] ?? 0) * coordScale,
-          z: (p.z[i - 1] ?? 0) * coordScale,
+          x: p.x[i - 1] ?? 0,
+          y: p.y[i - 1] ?? 0,
+          z: p.z[i - 1] ?? 0,
         });
       }
       if (curAlive && !prevKit && curKit && active.length > 0) {
@@ -1178,8 +1167,7 @@ function buildGroundDefusers(
   return result;
 }
 
-function weaponNameForIndex(weaponDict: string[], index: number): string | null {
-  const raw = index >= 0 ? (weaponDict[index] ?? null) : null;
+function weaponName(raw: string | null): string | null {
   if (!raw) {
     return null;
   }
