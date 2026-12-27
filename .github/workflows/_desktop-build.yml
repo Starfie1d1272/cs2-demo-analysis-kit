@@ -216,6 +216,16 @@ jobs:
           ./scripts/build-studio-installer.ps1 -Version $next -PayloadDir $payload -OutputDir "$env:RUNNER_TEMP/studio-upgrade"
           ./scripts/test-studio-installer.ps1 -Installer "$pwd/dist/DAK-Studio-Setup-$id.exe" -UpgradeInstaller "$env:RUNNER_TEMP/studio-upgrade/DAK-Studio-Setup-$next.exe" -UpgradeVersion $next
 
+      - name: Collect native Studio installer evidence
+        if: always() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $logs = Join-Path $env:RUNNER_TEMP 'Studio 安装 验证'
+          if (Test-Path -LiteralPath $logs) {
+            New-Item -ItemType Directory -Force dist/studio-install-evidence | Out-Null
+            Get-ChildItem -LiteralPath $logs -Filter '*.log' -File | Copy-Item -Destination dist/studio-install-evidence
+          }
+
       - name: Verify candidate portable startup
         if: inputs.candidate && runner.os == 'Windows'
         shell: pwsh
@@ -242,5 +252,5 @@ jobs:
             dist/install-manifest.json
             dist/changelog-notes.txt
             dist/studio-update-public-key.txt
-            ${{ runner.temp }}/Studio 安装 验证/*.log
+            dist/studio-install-evidence/*.log
           if-no-files-found: error
