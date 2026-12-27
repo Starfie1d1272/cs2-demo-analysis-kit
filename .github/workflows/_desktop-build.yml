@@ -37,7 +37,6 @@ jobs:
       PACKAGE_RELEASE_TAG: ${{ !inputs.candidate && inputs.tag || '' }}
       PACKAGE_SKIP_VERSION_SYNC: '1'
       UV_MANAGED_PYTHON: 'true'
-      STUDIO_UPDATE_PUBLIC_KEY: ${{ vars.STUDIO_UPDATE_PUBLIC_KEY }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -121,7 +120,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Build Studio
-        run: bash scripts/package.sh
+        run: MSYS2_ENV_CONV_EXCL=STUDIO_UPDATE_PUBLIC_KEY bash scripts/package.sh
 
       - name: Verify frozen Studio cs2df
         run: |
@@ -181,7 +180,7 @@ jobs:
           UV_FROZEN: 'true'
         run: |
           node scripts/sync-version.mjs 0.8.15
-          PACKAGE_RELEASE_TAG= PACKAGE_CANDIDATE_TAG= bash scripts/package.sh
+          MSYS2_ENV_CONV_EXCL=STUDIO_UPDATE_PUBLIC_KEY PACKAGE_RELEASE_TAG= PACKAGE_CANDIDATE_TAG= bash scripts/package.sh
 
       - name: Verify signed Windows automatic update over loopback HTTPS
         shell: pwsh
