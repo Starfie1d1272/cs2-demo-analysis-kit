@@ -226,7 +226,7 @@ export async function saveDemoEntry(entry: StudioDemoEntry): Promise<void> {
 /** 删除 raw duplicate 的 meta/blob；调用方随后负责重建 survivor facts。 */
 export async function removeDemoStorageOnly(id: string): Promise<void> {
   await settleWrites([demoMeta.delete(id), demoBlobs.delete(id)]);
-  pkgCache.delete(id);
+  invalidateDemoPackage(id);
   if (identityIndex) {
     const previousDemoSha256 = identityIndex.byId.get(id);
     identityIndex.byId.delete(id);
@@ -374,11 +374,20 @@ async function isolateLegacyProjectionAliases(): Promise<void> {
   }
 }
 
+// Keep a recent BO3 worth of parsed ZIPs; pending reads are coalesced separately.
+const MAX_CACHED_DEMO_PACKAGES = 3;
 const pkgCache = new Map<string, Promise<DemoPackage>>();
+const pendingPackages = new Map<string, Promise<DemoPackage>>();
 
-/** 释放内存中的 DemoPackage 缓存。聚合完成后调用以降低峰值内存。 */
+function invalidateDemoPackage(id: string): void {
+  pkgCache.delete(id);
+  pendingPackages.delete(id);
+}
+
+/** Releases cached packages and detaches loads started before invalidation. */
 export function clearPkgCache(): void {
   pkgCache.clear();
+  pendingPackages.clear();
 }
 
 /** Drop cached source state after another window changes the library. */
@@ -793,10 +802,10 @@ async function finishImport(
         for (const item of marked) await restorePending(item.id, item.prior).catch(() => {});
       }
       invalidateIdentityIndex();
-      for (const id of ids) pkgCache.delete(id);
+      for (const id of ids) invalidateDemoPackage(id);
       throw error;
     }
-    pkgCache.delete(entry.id);
+    invalidateDemoPackage(entry.id);
     return committedEntry;
   });
 }
@@ -1283,7 +1292,7 @@ export async function rebuildFactsFromZip(id: string): Promise<StudioDemoEntry |
         }
         throw error;
       }
-      pkgCache.delete(id);
+      invalidateDemoPackage(id);
       return committed;
     }),
   );
@@ -1292,16 +1301,34 @@ export async function rebuildFactsFromZip(id: string): Promise<StudioDemoEntry |
 /** 取解析后的 DemoPackage：内存 → ZIP 重建。仅用于逐场证据/工作台，不作为聚合缓存。 */
 export function getDemoPackage(id: string): Promise<DemoPackage> {
   const cached = pkgCache.get(id);
-  if (cached) return cached;
+  if (cached) {
+    pkgCache.delete(id);
+    pkgCache.set(id, cached);
+    return cached;
+  }
+  const pending = pendingPackages.get(id);
+  if (pending) return pending;
+
   const loading = (async () => {
     const buffer = await demoBlobs.get(id);
     if (!buffer) throw new Error('demo 不存在或已被删除');
     return parseZipInWorker(buffer);
   })();
-  pkgCache.set(id, loading);
-  loading.catch(() => {
-    if (pkgCache.get(id) === loading) pkgCache.delete(id);
-  });
+  pendingPackages.set(id, loading);
+  void loading.then(
+    () => {
+      if (pendingPackages.get(id) !== loading) return;
+      pendingPackages.delete(id);
+      pkgCache.set(id, loading);
+      if (pkgCache.size > MAX_CACHED_DEMO_PACKAGES) {
+        const oldest = pkgCache.keys().next().value;
+        if (oldest !== undefined) pkgCache.delete(oldest);
+      }
+    },
+    () => {
+      if (pendingPackages.get(id) === loading) pendingPackages.delete(id);
+    },
+  );
   return loading;
 }
 
