@@ -662,7 +662,9 @@ class StudioApi:
         return _logs_dir_for(self._userdata)
 
     def _bundled_events_dir(self) -> Path:
-        return _existing_asset_dir(self._assets_dir() / "bundled-events", self._userdata / "bundled-events")
+        return _existing_asset_dir(
+            self._assets_dir() / "bundled-events", self._userdata / "bundled-events"
+        )
 
     def _install_manifest_path(self) -> Path:
         resolved = self._assets_dir() / "install-manifest.json"
@@ -2179,7 +2181,9 @@ def _launch_studio(storage: Path, library_lock=None) -> None:
     overlay_tris = _existing_asset_dir(assets / "tris", storage / "tris")
     overlay_tris.mkdir(parents=True, exist_ok=True)
     # bundled-events overlay：assets/bundled-events（installer 预装或 health check 修复）。
-    overlay_bundled_events = _existing_asset_dir(assets / "bundled-events", storage / "bundled-events")
+    overlay_bundled_events = _existing_asset_dir(
+        assets / "bundled-events", storage / "bundled-events"
+    )
     overlay_bundled_events.mkdir(parents=True, exist_ok=True)
     _server, index_url = _start_static_server(
         WEB_DIR,
@@ -2271,7 +2275,11 @@ class _StudioUpdateStartup:
 
     def _status(self):
         if self._startup_timed_out:
-            return {"managed": True, "status": "failed", "message": "更新检查超时；仍可使用当前版本。"}
+            return {
+                "managed": True,
+                "status": "failed",
+                "message": "更新检查超时；仍可使用当前版本。",
+            }
         return self._coordinator.snapshot()
 
     def _check(self):
@@ -2318,6 +2326,7 @@ class _StudioUpdateStartup:
             self._coordinator.start_background_flow()
 
         self._window.events.loaded += on_loaded
+
         def allow_close():
             if self._finished:
                 return True

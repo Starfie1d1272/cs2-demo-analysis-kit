@@ -363,12 +363,16 @@ def _parse_installer_manifest(
     urls: list[str] = []
     for raw_url in raw_urls:
         url = validate_https_url(raw_url, allowed_hosts=allowed_hosts)
-        if not _is_versioned_release_url(url, version, name) or (
-            schema == STUDIO_MANIFEST_SCHEMA
-            and f"/releases/uploader-v{version}/" in urllib.parse.urlsplit(url).path
-        ) or (
-            schema == STUDIO_MANIFEST_SCHEMA
-            and f"/releases/download/uploader-v{version}/" in urllib.parse.urlsplit(url).path
+        if (
+            not _is_versioned_release_url(url, version, name)
+            or (
+                schema == STUDIO_MANIFEST_SCHEMA
+                and f"/releases/uploader-v{version}/" in urllib.parse.urlsplit(url).path
+            )
+            or (
+                schema == STUDIO_MANIFEST_SCHEMA
+                and f"/releases/download/uploader-v{version}/" in urllib.parse.urlsplit(url).path
+            )
         ):
             raise UpdateVerificationError("invalid_manifest", f"下载地址与目标版本不匹配：{url}")
         urls.append(url)

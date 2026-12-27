@@ -298,8 +298,11 @@ class UploaderUpdateCoordinator:
         product: str = PRODUCT_ID,
         release_page: str = OFFICIAL_RELEASE_PAGE,
         user_agent: str = USER_AGENT,
-        parse_manifest: Callable[..., UploaderInstallerAsset | None] = parse_uploader_installer_manifest,
-        github_fallback: Callable[..., tuple[str, str] | None] | None = resolve_github_uploader_manifest_pair,
+        parse_manifest: Callable[
+            ..., UploaderInstallerAsset | None
+        ] = parse_uploader_installer_manifest,
+        github_fallback: Callable[..., tuple[str, str] | None]
+        | None = resolve_github_uploader_manifest_pair,
         updates_root: Path | None = None,
     ):
         self._userdata = userdata_dir

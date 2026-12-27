@@ -39,7 +39,9 @@ def managed_userdata(default: Path) -> Path | None:
     """Resolve only the matching Studio Inno registration, including a chosen legacy path."""
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return None
-    info = studio_install_info(default, channel="stable")  # RC installs also keep data outside runtime
+    info = studio_install_info(
+        default, channel="stable"
+    )  # RC installs also keep data outside runtime
     if not info.managed or info.install_dir is None:
         return None
 
@@ -47,7 +49,9 @@ def managed_userdata(default: Path) -> Path | None:
 
     try:
         with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER, STUDIO_STORAGE_KEY, 0,
+            winreg.HKEY_CURRENT_USER,
+            STUDIO_STORAGE_KEY,
+            0,
             winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
         ) as key:
             raw = winreg.QueryValueEx(key, "UserdataPath")[0]
@@ -59,7 +63,11 @@ def managed_userdata(default: Path) -> Path | None:
     if not selected.is_dir():
         raise ValueError("已选择的 DAK Studio 资料库不可用；请恢复原位置或修复安装")
     install_dir = info.install_dir.resolve()
-    if selected == install_dir or selected.is_relative_to(install_dir) or install_dir.is_relative_to(selected):
+    if (
+        selected == install_dir
+        or selected.is_relative_to(install_dir)
+        or install_dir.is_relative_to(selected)
+    ):
         raise ValueError("资料库和程序安装目录不能相互包含")
     return selected
 
