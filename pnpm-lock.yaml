@@ -224,7 +224,7 @@ importers:
         version: 0.28.2
       node:
         specifier: runtime:26.x
-        version: runtime:26.15.0
+        version: runtime:26.15.1
       prettier:
         specifier: ^3.10.1
         version: 3.10.3
@@ -1401,8 +1401,8 @@ packages:
       '@types/react':
         optional: true
 
-  magic-string@1.4.5:
-    resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
+  magic-string@1.5.3:
+    resolution: {integrity: sha512-0sEF9Kk18C0lziFk/Dkn8b3q4pCSNp19gNJeWY1FfjMFAjIgq/PgGCq9qzwoTRSVNRkR+lNG0lM7wnsncgmB1w==}
 
   nanoid@3.3.20:
     resolution: {integrity: sha512-uKdg2G3GNCKQn9byYOpxbGqrT2fGO5KRt5J/8b3pok8rT6qxGWF6hxMyJiEYtAf+FVyYuD9hRaDqX5uPFYJ4ZQ==}
@@ -1415,7 +1415,7 @@ packages:
     cpu: [x64, arm64]
     os: [win32]
 
-  node@runtime:26.15.0:
+  node@runtime:26.15.1:
     resolution:
       type: variations
       variants:
@@ -1423,9 +1423,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-LU4Gkh/r0e4TVq96a/sqVrJaGKZIqJ1gQebfvic4DMo=
+            integrity: sha256-7y03F482gtceMo/hva/NWWNMuqaGdd7Ltcm2Eo4CT/M=
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-aix-ppc64.tar.gz
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-aix-ppc64.tar.gz
           targets:
             - cpu: ppc64
               os: aix
@@ -1433,9 +1433,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-beYi3hCtG9ZqJdbV2c7wmq/JuZhaeeg9+g1S8Mk75AY=
+            integrity: sha256-YXNrZRmtzDFCq6Wnz/4HY811D5a1iifqTJXxCdn+ZRU=
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-darwin-arm64.tar.gz
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-darwin-arm64.tar.gz
           targets:
             - cpu: arm64
               os: darwin
@@ -1443,9 +1443,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-TLe7LUdX8hFZNZWI00CnffMcYFWvSUjgiR3pEEdPfwY=
+            integrity: sha256-4Duu2evfdNmJh7/xM5hNNUZFis5Rf+ZmnG6ZX/DGGjI=
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-darwin-x64.tar.gz
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-darwin-x64.tar.gz
           targets:
             - cpu: x64
               os: darwin
@@ -1453,9 +1453,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-f+6DmyrE5fHtTPVsLkhLMX6cqOBreCn6ELpGWpglHmc=
+            integrity: sha256-RFy+IPjdEG2r1HDIG8sPd1hoTayB3Cto3/y4r23pJ7U=
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-arm64.tar.gz
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-arm64.tar.gz
           targets:
             - cpu: arm64
               os: linux
@@ -1463,9 +1463,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-198gjx1DonnLzp6qnmOypXlFZALvJ/gIi2TYctXQQLw=
+            integrity: sha256-LmljgyEDTlkxOzpfi57rm57vlkGCXMUNVqUWrg4pcEY=
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-ppc64le.tar.gz
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-ppc64le.tar.gz
           targets:
             - cpu: ppc64le
               os: linux
@@ -1473,9 +1473,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-GCuocbE0b8/d1D8JYRNUZMZpSGNmnYdvfoRjJWFsssQ=
+            integrity: sha256-bvfBCnX4yg2YNjnAiLaSqmohsZYNbcy6O4A0C4j8U7M=
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-s390x.tar.gz
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-s390x.tar.gz
           targets:
             - cpu: s390x
               os: linux
@@ -1483,9 +1483,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-EYXA8MgeSuAPMHt4OyLWSxXp9rBIZm419NfBmYCO+CA=
+            integrity: sha256-xz07ySrehxtdeh8yXet+pBFQOztwlLcYM/dWKlt78N0=
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-x64-musl.tar.gz
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-x64-musl.tar.gz
           targets:
             - cpu: x64
               os: linux
@@ -1494,9 +1494,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-pTH1wIFWgoUGyw2wKe8O1MRBFIKilhdjvLFAj/LbwMA=
+            integrity: sha256-GGa05aARbgBs3/1AwymAQpdgYTQG3xj6XokA79CmYs0=
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-x64.tar.gz
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-x64.tar.gz
           targets:
             - cpu: x64
               os: linux
@@ -1504,10 +1504,10 @@ packages:
             archive: zip
             bin:
               node: node.exe
-            integrity: sha256-vDFBlyUts1bZNvDj2cXm9/40QHadHjQ2CZTa6Zy98ys=
-            prefix: node-v26.15.0-win-arm64
+            integrity: sha256-QTGcwe0J/y7HhfzCM0OGfQPpR5xevtNUan+lD7Igcpo=
+            prefix: node-v26.15.1-win-arm64
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-win-arm64.zip
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-win-arm64.zip
           targets:
             - cpu: arm64
               os: win32
@@ -1515,10 +1515,10 @@ packages:
             archive: zip
             bin:
               node: node.exe
-            integrity: sha256-h5QhpMT8THelXI4SrB4drbPE1KUiktidhqhTRoupf1M=
-            prefix: node-v26.15.0-win-x64
+            integrity: sha256-0lR/EdX5udInxzrjLOfEfqms/fH+d0ISaJCcXgw33h4=
+            prefix: node-v26.15.1-win-x64
             type: binary
-            url: https://nodejs.org/download/release/v26.15.0/node-v26.15.0-win-x64.zip
+            url: https://nodejs.org/download/release/v26.15.1/node-v26.15.1-win-x64.zip
           targets:
             - cpu: x64
               os: win32
@@ -1526,9 +1526,9 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-BifWknLw9qXgOathgYhqWPthwqTwH3mIwEOTVREzAIw=
+            integrity: sha256-J9QPfVuT7+3Xr1b8AO4eRkb/CjP2WT1ifBw7Hqa/0o8=
             type: binary
-            url: https://unofficial-builds.nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-arm64-musl.tar.gz
+            url: https://unofficial-builds.nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-arm64-musl.tar.gz
           targets:
             - cpu: arm64
               os: linux
@@ -1537,14 +1537,14 @@ packages:
             archive: tarball
             bin:
               node: bin/node
-            integrity: sha256-UzQB7aJdT1F9Zo0fk7xYbsoeEgyp1o+WZRj9QmjPo1I=
+            integrity: sha256-7+5PBk3KdEWxAod5SICGWBR3R9uUCo+gt4bGTFQ+N6Q=
             type: binary
-            url: https://unofficial-builds.nodejs.org/download/release/v26.15.0/node-v26.15.0-linux-x64-musl.tar.gz
+            url: https://unofficial-builds.nodejs.org/download/release/v26.15.1/node-v26.15.1-linux-x64-musl.tar.gz
           targets:
             - cpu: x64
               os: linux
               libc: musl
-    version: 26.15.0
+    version: 26.15.1
     hasBin: true
 
   obug@3.0.0:
@@ -1625,12 +1625,12 @@ packages:
   string_decoder@1.1.1:
     resolution: {integrity: sha512-n/ShnvDi6FHbbVfviro+WojiFzv+s8MPMHBczVePfUpDJLwoLT0ht1l4YwBCbi8pJAveEEdnkHyPyTP/mzRfwg==}
 
-  tinybench@6.2.5:
-    resolution: {integrity: sha512-b/8GRMdnY4cqkfCLyaFpTGIv1qwfi3oT0mWaepwT++6Z/ZrYehNfZZ2JDKVLKGhNoEkS3IIB1ELtCT0XS5DtOA==}
+  tinybench@6.2.6:
+    resolution: {integrity: sha512-0VTuwLCnhglnPcrN1N4QAE2OIjYP25YJy6/o5YEYG6I9vrJ+z60WX4tLgozOyxo4M5P0XwLO/SnwPfH+mlR/Yg==}
     engines: {node: '>=20.0.0'}
 
-  tinyexec@1.5.1:
-    resolution: {integrity: sha512-ncVVchJeBcLMSNzA59tp8kx2Z6KYoQxMexzwWxBAA5NctPBN2iJxAlfRAgIGAnnTCevY3MPO0MA2aPE070LYfw==}
+  tinyexec@1.6.0:
+    resolution: {integrity: sha512-0NVlXz0MHQ2c6UkCEgasj3w0M8hMj3KBF1Gy35yH0yJtOowfcoRj3pei9jZYJz5a4Z4MMLL/S7/5d2Tg0fX4Cw==}
     engines: {node: '>=18'}
 
   tinyglobby@0.2.17:
@@ -1853,7 +1853,7 @@ snapshots:
       launch-editor: 2.14.2
       package-manager-detector: 1.10.0
       semver: 7.8.6
-      tinyexec: 1.5.1
+      tinyexec: 1.6.0
 
   '@changesets/config@4.1.0':
     dependencies:
@@ -1868,7 +1868,7 @@ snapshots:
   '@changesets/format@0.1.3':
     dependencies:
       package-manager-detector: 1.10.0
-      tinyexec: 1.5.1
+      tinyexec: 1.6.0
 
   '@changesets/get-dependents-graph@3.0.1':
     dependencies:
@@ -1881,7 +1881,7 @@ snapshots:
       '@changesets/types': 7.1.0
       '@manypkg/get-packages': 3.1.0
       picomatch: 4.0.7
-      tinyexec: 1.5.1
+      tinyexec: 1.6.0
 
   '@changesets/parse@1.1.0':
     dependencies:
@@ -2194,7 +2194,7 @@ snapshots:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
-      magic-string: 1.4.5
+      magic-string: 1.5.3
     optionalDependencies:
       vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)
 
@@ -2359,7 +2359,7 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.4
 
-  magic-string@1.4.5:
+  magic-string@1.5.3:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
@@ -2368,7 +2368,7 @@ snapshots:
   napi-windows-process-start-time@0.1.0:
     optional: true
 
-  node@runtime:26.15.0: {}
+  node@runtime:26.15.1: {}
 
   obug@3.0.0: {}
 
@@ -2449,9 +2449,9 @@ snapshots:
     dependencies:
       safe-buffer: 5.1.2
 
-  tinybench@6.2.5: {}
+  tinybench@6.2.6: {}
 
-  tinyexec@1.5.1: {}
+  tinyexec@1.6.0: {}
 
   tinyglobby@0.2.17:
     dependencies:
@@ -2514,12 +2514,12 @@ snapshots:
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
-      magic-string: 1.4.5
+      magic-string: 1.5.3
       obug: 3.0.0
       picomatch: 4.0.7
       std-env: 4.3.0
-      tinybench: 6.2.5
-      tinyexec: 1.5.1
+      tinybench: 6.2.6
+      tinyexec: 1.6.0
       tinyglobby: 0.2.17
       vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(tsx@4.23.16)(yaml@2.9.1)
       why-is-node-running: 3.2.1
