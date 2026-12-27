@@ -6,31 +6,29 @@ import { createReplaySampler, replayEndTick, tickToTimeMs } from '@cs2-toolkit/r
 import { damageHeatmapPoints } from '@cs2-toolkit/replay/heatmap';
 
 type Request =
-  | { id: number; type: 'open'; bytes: ArrayBuffer }
+  | { id: number; type: 'open'; bytes: ArrayBuffer; allowReferenceMap?: boolean }
   | { id: number; type: 'round'; roundNumber: number }
   | { id: number; type: 'seek'; roundNumber: number; tick: number };
 
-async function open(bytes: ArrayBuffer) {
+async function open(bytes: ArrayBuffer, allowReferenceMap = false) {
   const input = await loadReplaySourceFromZip(bytes);
   const source = createReplaySource(input);
   if (!source) throw new Error('No usable replay');
-  // Explicit fallback for this example. Raw demo header numbers are not Steam build IDs.
+  // Only source Steam build IDs can verify historical geometry. A current reference map is opt-in.
   const build = input.manifest.demo.gameBuild;
   const history = resolveSnapshot({
     mode: 'historical',
     gameBuild: build == null ? undefined : String(build),
   });
-  const snapshot = history.snapshot ?? getLatestSnapshot();
-  const resolved = getMap(snapshot, source.mapName);
-  if (!resolved) throw new Error('Map unavailable');
-  const map = resolved;
+  const snapshot = history.snapshot ?? (allowReferenceMap ? getLatestSnapshot() : null);
+  const map = snapshot && getMap(snapshot, source.mapName);
   const { sourceId, tickrate, roundNumbers } = source;
   let active:
     | {
         roundNumber: number;
         startTick: number;
         endTick: number;
-        sampler: ReturnType<typeof createReplaySampler>;
+        sampler: ReturnType<typeof createReplaySampler> | null;
       }
     | undefined;
   return {
@@ -39,18 +37,13 @@ async function open(bytes: ArrayBuffer) {
       tickrate,
       roundNumbers,
       schema: input.manifest.schemaVersion,
-      revision: snapshot.manifest.revision,
-      exact: history.status === 'exact',
+      revision: map ? snapshot?.manifest.revision : null,
+      geometry: !map ? 'unavailable' : history.status === 'exact' ? 'verified' : 'reference',
     },
     select(roundNumber: number) {
       active = undefined;
       const round = source.round(roundNumber);
-      const sampler = createReplaySampler({
-        sourceId,
-        tickrate,
-        map,
-        round,
-      });
+      const sampler = map ? createReplaySampler({ sourceId, tickrate, map, round }) : null;
       const { startTick, frameCount, freezeEndTick } = round;
       const endTick = replayEndTick(round);
       active = {
@@ -78,6 +71,7 @@ async function open(bytes: ArrayBuffer) {
         tick > active.endTick
       )
         throw new RangeError('Invalid cursor');
+      if (!active.sampler) return { unavailable: 'map-calibration' };
       return active.sampler.sample(tickToTimeMs(tick, active.startTick, tickrate));
     },
   };
@@ -89,7 +83,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
   try {
     if (data.type === 'open') {
       if (session) throw new Error('Already opened');
-      session = open(data.bytes);
+      session = open(data.bytes, data.allowReferenceMap === true);
       postMessage({ id, result: (await session).metadata });
       return;
     }
