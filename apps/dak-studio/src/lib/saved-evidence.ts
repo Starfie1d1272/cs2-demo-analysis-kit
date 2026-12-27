@@ -1,6 +1,6 @@
 import type { EvidenceRef } from '@cs2dak/presentation';
 import type { BuiltWith } from './analysis-manifest';
-import { matchIdForEntry, type StudioDemoEntry } from './demo-entry';
+import { hasCurrentAnalysis, matchIdForEntry, type StudioDemoEntry } from './demo-entry';
 
 export interface StudioSourceRef {
   entryId: string;
@@ -60,6 +60,7 @@ export function captureSavedEvidence(
   entry: StudioDemoEntry,
   evidence: EvidenceRef,
 ): SavedEvidenceRef {
+  if (!hasCurrentAnalysis(entry)) throw new Error('重建分析数据后可保存证据');
   return {
     id: crypto.randomUUID(),
     source: sourceRefForEntry(entry),
@@ -88,7 +89,9 @@ export function resolveSavedEvidence(
   if (!entry) {
     const candidates = source.demoSha256
       ? entries.filter(
-          (item) => item.demoSha256?.toLowerCase() === source.demoSha256!.toLowerCase(),
+          (item) =>
+            hasCurrentAnalysis(item) &&
+            item.demoSha256?.toLowerCase() === source.demoSha256!.toLowerCase(),
         )
       : [];
     return result(
@@ -98,6 +101,9 @@ export function resolveSavedEvidence(
       candidates.length === 1 ? sourceRefForEntry(candidates[0]) : null,
     );
   }
+  if (entry.analysisRestriction) return result('conflict', '本场仅支持回放，请重新导出后复核证据');
+  if (!hasCurrentAnalysis(entry))
+    return { ...result('version-changed', '重建分析数据后复核证据'), canOpenCurrent: false };
   const current = sourceRefForEntry(entry);
   if (
     current.matchId !== source.matchId ||

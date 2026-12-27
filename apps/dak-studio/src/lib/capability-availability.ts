@@ -2,7 +2,7 @@ import { isAnalysisStale } from './analysis-manifest.js';
 import { getFactsStore } from './facts-store.js';
 import type { FactsStore } from './fact-types.js';
 import { getDerivedCacheStore, type DerivedCacheStore } from './derived-cache.js';
-import { matchIdForEntry, type StudioDemoEntry } from './demo-entry.js';
+import { hasCurrentAnalysis, matchIdForEntry, type StudioDemoEntry } from './demo-entry.js';
 import { listAvailableTris } from './tri-assets.js';
 
 export type StudioCapability =
@@ -180,9 +180,9 @@ export function deriveCapabilityAvailability(
       hasTri: false,
     };
     let reason: string | null = null;
-    if (capability === 'opening' && !input.hasReplay) reason = 'replay 缺失';
-    else if (requirement.requiredFacts && isAnalysisStale(entry.builtWith))
-      reason = 'facts 需要重建';
+    if (entry.analysisRestriction) reason = '仅回放，重新导出后分析';
+    else if (isAnalysisStale(entry.builtWith)) reason = 'facts 需要重建';
+    else if (capability === 'opening' && !input.hasReplay) reason = 'replay 缺失';
     else {
       const missingFact = requirement.requiredFacts?.find((fact) => !input.facts[fact]);
       if (missingFact) reason = `${FACT_LABEL[missingFact]} 缺失`;
@@ -261,9 +261,10 @@ export async function loadCapabilityAvailabilityInputs(
   availableTris?: readonly string[],
   playerScope?: { playerKeys: string[]; steamIds: string[] },
 ): Promise<Map<string, EntryCapabilityFacts>> {
-  const matchIds = entries.map(matchIdForEntry);
+  const matchIds = entries.filter(hasCurrentAnalysis).map(matchIdForEntry);
   const requirement = REQUIREMENTS[capability];
-  const needsFact = (kind: FactKind) => requirement.requiredFacts?.includes(kind) ?? false;
+  const needsFact = (kind: FactKind) =>
+    matchIds.length > 0 && (requirement.requiredFacts?.includes(kind) ?? false);
   const needsDependency = (kind: CapabilityDependencyAvailability['key']) =>
     requirement.requiredDependencies?.includes(kind) ||
     requirement.optionalDependencies?.includes(kind);
@@ -292,7 +293,9 @@ export async function loadCapabilityAvailabilityInputs(
     needsFact('tactical') ? factsStore.getTacticalRounds({ matchIds }) : [],
     needsFact('map-intelligence') ? factsStore.getPlayerPositionRounds({ matchIds }) : [],
     needsFact('map-intelligence') ? factsStore.getTeamShapeRounds({ matchIds }) : [],
-    needsDependency('shots') ? factsStore.getMechanicsRows({ matchIds }) : [],
+    matchIds.length > 0 && needsDependency('shots')
+      ? factsStore.getMechanicsRows({ matchIds })
+      : [],
     needsFact('opening') && playerScope
       ? derivedStore.getOpeningTrails({ matchIds, ...playerScope })
       : [],

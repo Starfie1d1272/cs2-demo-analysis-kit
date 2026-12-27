@@ -99,7 +99,12 @@ export async function assertExportReady(
   const stale = records
     .filter((record) => {
       const entry = record.exists ? (record.value as StudioDemoEntry) : null;
-      return !entry || !!entry.pendingCommit || isAnalysisStale(entry.builtWith);
+      return (
+        !entry ||
+        !!entry.pendingCommit ||
+        !!entry.analysisRestriction ||
+        isAnalysisStale(entry.builtWith)
+      );
     })
     .map((record) => record.key);
   if (stale.length) throw new FactsNotReadyError(stale);

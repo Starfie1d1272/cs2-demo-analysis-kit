@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invalidateLibrarySourceCaches, listDemoEntries } from '../lib/library';
-import type { StudioDemoEntry } from '../lib/demo-entry';
+import { withoutMatchScore, type StudioDemoEntry } from '../lib/demo-entry';
 import { listSeriesRecords, pruneOrphanSeries, type StudioSeriesRecord } from '../lib/series';
 import { listEventRecords, type StudioEventRecord } from '../lib/events';
 import { loadIdentityState } from '../lib/identity-commands';
@@ -164,6 +164,7 @@ export function useStudioData({
       if (next.generation !== generation) {
         generation = next.generation;
         invalidateLibrarySourceCaches();
+        setEntries((current) => current.map(withoutMatchScore));
         // A read started before this revision must never publish its old rows.
         versions.current.entries++;
         directoryRefreshPending.current = true;

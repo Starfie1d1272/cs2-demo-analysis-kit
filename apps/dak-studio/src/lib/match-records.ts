@@ -1,5 +1,6 @@
 import { analyzeMatchFacts } from '@cs2dak/pipeline';
-import type { DemoPackage } from '@cs2dak/contract';
+import type { DemoPackage, QaIssue } from '@cs2dak/contract';
+import { roundResultIssues } from '@cs2dak/core';
 import type {
   ExtractMatchFactsOptions,
   MatchFacts,
@@ -18,12 +19,43 @@ function playerBySteamId(pkg: DemoPackage) {
 export interface MatchRecords {
   facts: MatchFacts;
   derived: MatchDerivedCache;
+  analysisRestriction?: QaIssue[];
 }
 
 export function buildMatchRecords(
   pkg: DemoPackage,
   options: ExtractMatchFactsOptions,
 ): MatchRecords {
+  const issues = roundResultIssues(pkg);
+  if (issues.length) {
+    const { matchId } = options;
+    return {
+      analysisRestriction: issues,
+      facts: {
+        matchId,
+        mapName: pkg.match.mapName,
+        playerMatchStats: [],
+        playerWeapons: [],
+        mechanicsSamples: [],
+        rrSignalRows: [],
+        lineups: [],
+        tacticalRounds: [],
+        playerPositionRounds: [],
+        teamShapeRounds: [],
+        teamAwpRounds: [],
+        ctRotationRounds: [],
+      },
+      derived: {
+        matchId,
+        playerInsights: [],
+        tournament: [],
+        teamComparison: [],
+        duels: [],
+        openingTrails: [],
+        utilityValue: [],
+      },
+    };
+  }
   const playerKeyFor = options.playerKeyFor ?? defaultPlayerKey;
   const analysis = analyzeMatchFacts(pkg, {
     matchId: options.matchId,

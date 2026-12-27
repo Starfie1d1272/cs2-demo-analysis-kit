@@ -1,11 +1,13 @@
 import type { ReplayViewState, WorkspaceReplayRound } from '@cs2dak/presentation';
-import { replayEndTick } from '@cs2dak/presentation/replay-clock';
-import type { ReplaySampleOptions, ReplaySampler } from '@cs2-toolkit/radar';
+import {
+  ReplayPlaybackClock,
+  replayEndTick,
+  tickToTimeMs,
+  timeMsToTick,
+} from '@cs2-toolkit/replay';
+import type { ReplaySampler, ReplaySampleOptions } from '@cs2-toolkit/radar';
 import type { RadarRenderSource } from '@cs2-toolkit/radar/react';
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { tickToTimeMs, timeMsToTick } from './timeline-adapter';
-
-type PlaybackState = Pick<ReplayViewState, 'tick' | 'playing' | 'speed'>;
 
 export type ReplayClockSampleOptions = Pick<
   ReplaySampleOptions,
@@ -19,59 +21,10 @@ export function sampleOptionsEqual(
   return a?.showGrenades === b?.showGrenades && a?.grenadeTrailMode === b?.grenadeTrailMode;
 }
 
-export class ReplayPlaybackClock {
-  timeMs = 0;
-  private previousFrameMs = 0;
-  private lastUiSyncMs = 0;
-  private lastEmittedTick: number | null = null;
-  private state: PlaybackState | null = null;
-
-  constructor(
-    private readonly startTick: number,
-    private readonly endTimeMs: number,
-    private readonly tickrate: number,
-  ) {}
-
-  sync(state: PlaybackState, now: number): void {
-    if (!this.state || (state.tick !== this.state.tick && state.tick !== this.lastEmittedTick)) {
-      this.seek(state.tick, now);
-    } else if (state.playing !== this.state.playing || state.speed !== this.state.speed) {
-      this.previousFrameMs = now;
-      if (state.playing !== this.state.playing) this.lastUiSyncMs = now;
-    }
-    this.state = state;
-  }
-
-  seek(tick: number, now: number): void {
-    this.timeMs = Math.max(
-      0,
-      Math.min(this.endTimeMs, tickToTimeMs(tick, this.startTick, this.tickrate)),
-    );
-    this.previousFrameMs = now;
-    this.lastUiSyncMs = now;
-    this.lastEmittedTick = null;
-  }
-
-  advance(now: number): Pick<PlaybackState, 'tick' | 'playing'> | null {
-    if (!this.state?.playing) return null;
-    const deltaMs = Math.max(0, now - this.previousFrameMs);
-    this.previousFrameMs = now;
-    this.timeMs = Math.min(this.endTimeMs, this.timeMs + deltaMs * this.state.speed);
-    const playing = this.timeMs < this.endTimeMs;
-    if (playing && now - this.lastUiSyncMs < 100) return null;
-
-    this.lastUiSyncMs = now;
-    const tick = Math.round(timeMsToTick(this.timeMs, this.startTick, this.tickrate));
-    this.lastEmittedTick = tick;
-    if (!playing) this.state = { ...this.state, playing: false };
-    return { tick, playing };
-  }
-}
-
 export function useReplayPlaybackClock(
   round: WorkspaceReplayRound | undefined,
   tickrate: number,
-  sampler: ReplaySampler | null,
+  sampler: Pick<ReplaySampler, 'sample'> | null,
   state: ReplayViewState | null,
   onStateChange: (state: ReplayViewState) => void,
   sampleOptions?: ReplayClockSampleOptions,
@@ -133,6 +86,10 @@ export function useReplayPlaybackClock(
 
   return {
     renderSource,
+    // The controlled UI only receives throttled ticks. Pause at the displayed instant.
+    currentTick() {
+      return Math.round(timeMsToTick(clock.timeMs, round?.startTick ?? 0, tickrate));
+    },
     seek(tick: number) {
       clock.seek(tick, performance.now());
       notify();

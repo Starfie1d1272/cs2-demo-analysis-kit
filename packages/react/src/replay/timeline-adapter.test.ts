@@ -8,11 +8,12 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   buildRadarReplayTimeline,
-  DAK_TEAM_COLORS,
   selectActiveGroundDefusers,
   tickToTimeMs,
   timeMsToTick,
-} from './timeline-adapter';
+} from '@cs2-toolkit/replay';
+
+const DAK_TEAM_COLORS = { teamA: '#ff7a21', teamB: '#49b6ff' };
 
 const map = {
   name: 'de_nuke',
@@ -84,7 +85,13 @@ const oldReplay = {
     },
   ],
 };
-const playerNumbers = { player: '1' };
+const presentation = {
+  map: getMapDefinition(map.name)!,
+  teamColors: DAK_TEAM_COLORS,
+  playerNumbers: { player: '1' },
+  tickrate: 64,
+  sourceId: 'match',
+};
 
 describe('buildRadarReplayTimeline', () => {
   it('keeps real frames only, passes DAK team color/kit/flash fields, and samples identically after playback and seek', () => {
@@ -92,10 +99,8 @@ describe('buildRadarReplayTimeline', () => {
     const round = replay.rounds[0];
     delete round.players[0].frames[0];
     const timeline = buildRadarReplayTimeline({
-      replay,
+      ...presentation,
       round,
-      map,
-      playerNumbers,
     });
     expect(timeline.samples.map((sample) => sample.sourceTimeMs)).toEqual([0, 125, 250]);
     expect(timeline.samples[0].sampleGapMs).toBe(188);
@@ -162,7 +167,7 @@ describe('buildRadarReplayTimeline', () => {
       rounds: [roundWithEvents],
     });
     const round = replay.rounds[0];
-    const timeline = buildRadarReplayTimeline({ replay, round, map, playerNumbers });
+    const timeline = buildRadarReplayTimeline({ ...presentation, round });
     const [first, second, inferno, smoke, incFallback] = timeline.samples[1].payload.grenades;
     expect(first.sourceEntityId).not.toBe(second.sourceEntityId);
     expect(first.ownerSourceId).toBe('player');
@@ -173,7 +178,7 @@ describe('buildRadarReplayTimeline', () => {
       kind: 'inferno',
       ownerSourceId: 'player',
       color: DAK_TEAM_COLORS.teamA,
-      flames: [{ sourceFlameId: 'fx:3:fire:648:molotov:f0', position: { z: 0 } }],
+      flames: [{ sourceFlameId: `${inferno.sourceEntityId}:f0`, position: { z: 0 } }],
     });
     expect(smoke).toMatchObject({
       kind: 'smoke',
@@ -186,10 +191,12 @@ describe('buildRadarReplayTimeline', () => {
     });
     // Still active at tick 656 because endTick also fell back to effectTick + 5.5 * 64
     expect(
-      timeline.samples[2].payload.grenades.some((g) => g.sourceEntityId.includes('inc-invalid')),
+      timeline.samples[2].payload.grenades.some((g) => g.sourceEntityId === incFallback.sourceEntityId),
     ).toBe(true);
+    const otherSource = buildRadarReplayTimeline({ ...presentation, sourceId: 'other', round });
+    expect(otherSource.samples[0].boundary).not.toBe(timeline.samples[0].boundary);
     expect(timeline.events).toMatchObject([
-      { type: 'shot', atMs: 93.75, boundary: 'match:r3', sourcePlayerId: 'player', weapon: 'ak47' },
+      { type: 'shot', atMs: 93.75, boundary: timeline.samples[0].boundary, sourcePlayerId: 'player', weapon: 'ak47' },
       { type: 'grenade-detonate', atMs: 109.375, kind: 'flashbang' },
       { type: 'damage', atMs: 140.625, sourcePlayerId: 'player', amount: 25 },
     ]);
@@ -225,7 +232,7 @@ describe('buildRadarReplayTimeline', () => {
     };
     const replay = workspaceReplaySchema.parse({ ...oldReplay, rounds: [roundWithPickups] });
     const round = replay.rounds[0];
-    const timeline = buildRadarReplayTimeline({ replay, round, map, playerNumbers });
+    const timeline = buildRadarReplayTimeline({ ...presentation, round });
 
     // At drop tick 640: bomb is dropped and ground defuser is active
     expect(timeline.samples[0].payload.bomb?.state).toBe('dropped');
@@ -253,10 +260,8 @@ describe('buildRadarReplayTimeline', () => {
     };
     const replay = workspaceReplaySchema.parse({ ...oldReplay, rounds: [roundWithBomb] });
     const timeline = buildRadarReplayTimeline({
-      replay,
+      ...presentation,
       round: replay.rounds[0],
-      map,
-      playerNumbers,
     });
     const sampler = new ReplaySampler(timeline);
 
@@ -286,11 +291,9 @@ describe('buildRadarReplayTimeline', () => {
 
     const replay = workspaceReplaySchema.parse(oldReplay);
     const timeline = buildRadarReplayTimeline({
-      replay,
+      ...presentation,
       round: replay.rounds[0],
-      map,
       mapInfo: binding.mapInfo,
-      playerNumbers,
     });
     expect(timeline.mapInfo?.requiredFloors).toEqual(['default']);
     expect(timeline.mapInfo?.layers).toEqual(['single']);
@@ -308,9 +311,10 @@ describe('buildRadarReplayTimeline', () => {
     });
     const round = replay.rounds[0];
     expect(replay.matchId).toBeUndefined();
-    expect(round.shots).toEqual([]);
-    expect(round.damages).toEqual([]);
-    expect(round.grenades[0]).toMatchObject({ grenadeId: null, throwerIndex: null, firePoints: [] });
+    expect(round.shots).toBeUndefined();
+    expect(round.damages).toBeUndefined();
+    expect(round.grenades[0].firePoints).toBeUndefined();
+    expect(round.grenades[0]).toMatchObject({ grenadeId: null, throwerIndex: null });
     expect(round.projectiles[0].throwerIndex).toBeNull();
     const state = normalizeReplayViewState(replay, map, null);
     expect(state?.tick).toBe(643);
@@ -323,13 +327,7 @@ describe('buildRadarReplayTimeline', () => {
     const replay = workspaceReplaySchema.parse(oldReplay);
     const unknownRevisionMap = { ...map, assetRevision: 'unknown-historical-rev' };
 
-    const timeline = buildRadarReplayTimeline({
-      replay,
-      round: replay.rounds[0],
-      map: unknownRevisionMap,
-      playerNumbers,
-    });
-    expect(timeline).toEqual({ mapId: map.name, samples: [] });
+    expect(getMapDefinition(map.name, { revision: unknownRevisionMap.assetRevision })).toBeNull();
 
     const state = normalizeReplayViewState(replay, unknownRevisionMap, {
       roundNumber: 3,

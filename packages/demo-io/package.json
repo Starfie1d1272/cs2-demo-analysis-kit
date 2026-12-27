@@ -18,7 +18,7 @@
   "dependencies": {
     "@cs2dak/contract": "workspace:*",
     "jszip": "^3.10.2",
-    "cs2-demo-format": "6.1.0"
+    "cs2-demo-format": "6.2.0"
   },
   "files": [
     "dist"

@@ -29,6 +29,11 @@ export function KillFeed({ kills, currentTick, tickrate }: KillFeedProps) {
           <span className="dak-killfeed-weapon">{displayWeaponName(k.weapon)}</span>
           <span className="dak-killfeed-victim">{k.victimName}</span>
           <span className="dak-killfeed-badges">
+            {k.killerBlinded && (
+              <b className="dak-kf-badge dak-kf-fa" title="致盲时击杀">
+                盲
+              </b>
+            )}
             {k.headshot && <b className="dak-kf-badge dak-kf-hs">HS</b>}
             {k.tradeKill && <b className="dak-kf-badge dak-kf-tr">TR</b>}
             {k.throughSmoke && <b className="dak-kf-badge dak-kf-smk">SMK</b>}

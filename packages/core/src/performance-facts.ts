@@ -1,3 +1,4 @@
+import { assertTrustedRoundResults } from './round-integrity.js';
 import type { DemoPackage, EconomyType, PlayerRoundFact, Side, TeamKey } from '@cs2dak/contract';
 import { isUtilityWeapon, normalizeWeapon } from './utils.js';
 
@@ -271,7 +272,7 @@ function keyFor(roundNumber: number, playerIndex: number): string {
 }
 
 function playerAt(
-  pkg: DemoPackage,
+  pkg: Pick<DemoPackage, 'players'>,
   playerIndex: number,
   context: string,
 ): DemoPackage['players'][number] {
@@ -380,7 +381,9 @@ function fireWeapon(weapon: string): boolean {
   return ['inferno', 'molotov', 'incgrenade', 'incendiary'].includes(normalizeWeapon(weapon));
 }
 
-function sortKills(pkg: DemoPackage): Array<{ kill: DemoPackage['kills'][number]; index: number }> {
+function sortKills(
+  pkg: Pick<DemoPackage, 'kills'>,
+): Array<{ kill: DemoPackage['kills'][number]; index: number }> {
   return (pkg.kills ?? [])
     .map((kill, index) => ({ kill, index }))
     .sort(
@@ -392,7 +395,7 @@ function sortKills(pkg: DemoPackage): Array<{ kill: DemoPackage['kills'][number]
 }
 
 /** Canonical trade membership for the original kill objects; never mutates ZIP flags. */
-export function deriveKillTrades(pkg: DemoPackage): {
+export function deriveKillTrades(pkg: Pick<DemoPackage, 'kills' | 'players' | 'match'>): {
   tradeKills: ReadonlySet<DemoPackage['kills'][number]>;
   tradedDeaths: ReadonlySet<DemoPackage['kills'][number]>;
 } {
@@ -453,6 +456,7 @@ export function buildPlayerRoundPerformanceFacts(pkg: DemoPackage): PlayerRoundP
   ) {
     throw new Error('Core performance source has duplicate player or round identity');
   }
+  assertTrustedRoundResults(pkg);
   const rows = new Map<string, MutablePlayerRound>();
   if (rounds.length === 0) return rememberCanonicalFacts(pkg, { playerRounds: [], manState: [] });
   const economyByRoundPlayer = new Map<string, DemoPackage['playerEconomies'][number]>();

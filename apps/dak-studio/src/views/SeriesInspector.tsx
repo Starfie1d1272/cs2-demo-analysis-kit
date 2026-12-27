@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { SeriesVeto } from '@cs2dak/contract';
-import type { StudioDemoEntry } from '../lib/demo-entry';
+import { hasCurrentAnalysis, type StudioDemoEntry } from '../lib/demo-entry';
 import type { RivalHubImportContext } from '../lib/rivalhub-import';
 import type { RivalHubMatchCandidate } from '../lib/rivalhub-match';
 import { mapDisplayName, type StudioSeriesRecord } from '../lib/series';
@@ -17,12 +17,28 @@ function mapsForSeries(
 function seriesScore(
   series: StudioSeriesRecord,
   entries: StudioDemoEntry[],
-): { a: number; b: number } {
+): { a: number; b: number } | null {
   if (series.scoreA != null && series.scoreB != null) return { a: series.scoreA, b: series.scoreB };
+  if (
+    entries.some(
+      (entry) =>
+        series.entryIds.includes(entry.id) &&
+        (!hasCurrentAnalysis(entry) ||
+          entry.meta.teamAScore == null ||
+          entry.meta.teamBScore == null),
+    )
+  )
+    return null;
   return mapsForSeries(series).reduce(
     (score, assignment) => {
       const entry = entries.find((candidate) => candidate.id === assignment.entryId);
-      if (!entry || entry.meta.teamAScore === entry.meta.teamBScore) return score;
+      if (
+        !entry ||
+        entry.meta.teamAScore == null ||
+        entry.meta.teamBScore == null ||
+        entry.meta.teamAScore === entry.meta.teamBScore
+      )
+        return score;
       const teamAIsSeriesA =
         entry.meta.teamAName.trim().toLocaleLowerCase() ===
         series.teamAName.trim().toLocaleLowerCase();
@@ -120,7 +136,7 @@ export function SeriesInspector({
           <h3>
             {series.teamAName}{' '}
             <span className="stu-series-score">
-              {score.a} : {score.b}
+              {score?.a ?? '—'} : {score?.b ?? '—'}
             </span>{' '}
             {series.teamBName}
           </h3>
@@ -156,7 +172,7 @@ export function SeriesInspector({
                 </b>
                 {entry && (
                   <span className="stu-muted">
-                    {entry.meta.teamAScore}:{entry.meta.teamBScore}
+                    {entry.meta.teamAScore ?? '—'}:{entry.meta.teamBScore ?? '—'}
                   </span>
                 )}
               </button>

@@ -42,3 +42,5 @@ export function analyzeDemoPackageForEvidence(
 }
 
 export * from './tournament-facts.js';
+
+export { roundResultIssues } from './round-integrity.js';

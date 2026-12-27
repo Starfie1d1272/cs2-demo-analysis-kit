@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
 import type { SeriesSummary } from '@cs2dak/presentation';
-import type { StudioDemoEntry } from '../lib/demo-entry';
+import { hasCurrentAnalysis, type StudioDemoEntry } from '../lib/demo-entry';
 import { mapDisplayName, sortEntriesByVeto, type StudioSeriesRecord } from '../lib/series';
 import { BpView } from './BpView';
 
@@ -36,12 +36,13 @@ export function seriesScore(
   series: Pick<StudioSeriesRecord, 'teamAName' | 'teamBName'>,
   entries: StudioDemoEntry[],
 ): { winsA: number; winsB: number } | null {
-  if (entries.length === 0) return null;
+  if (entries.length === 0 || entries.some((entry) => !hasCurrentAnalysis(entry))) return null;
   let winsA = 0;
   let winsB = 0;
   for (const entry of entries) {
-    const a = entry.meta.teamAScore ?? 0;
-    const b = entry.meta.teamBScore ?? 0;
+    const a = entry.meta.teamAScore;
+    const b = entry.meta.teamBScore;
+    if (a == null || b == null) return null;
     // 各图 teamA/teamB 命名一致（同一系列同两队），按本图归属累计
     const aName = entry.meta.teamAName;
     if (a === b) continue;
@@ -151,7 +152,20 @@ export function SeriesWorkspace({
         })}
       </nav>
 
-      {summaryMode ? <SeriesSummaryPanel summary={summary} /> : children}
+      {summaryMode ? (
+        <>
+          {entries.some((entry) => !hasCurrentAnalysis(entry)) && (
+            <p className="stu-muted">汇总仅包含当前可分析地图，已排除仅回放或待重建地图。</p>
+          )}
+          {entries.every((entry) => !hasCurrentAnalysis(entry)) ? (
+            <p className="stu-muted">完成重新导出或分析重建后可汇总系列赛。</p>
+          ) : (
+            <SeriesSummaryPanel summary={summary} />
+          )}
+        </>
+      ) : (
+        children
+      )}
     </div>
   );
 }

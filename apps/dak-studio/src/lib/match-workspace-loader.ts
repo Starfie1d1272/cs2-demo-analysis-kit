@@ -1,3 +1,5 @@
+import { buildWorkspaceReplay } from '@cs2dak/analytics';
+import type { MapView, WorkspaceReplay } from '@cs2dak/presentation';
 import { analyzeMatchWorkspace } from '@cs2dak/pipeline';
 import type { MatchWorkspaceModel } from '@cs2dak/presentation';
 import { getDemoPackage } from './library';
@@ -17,4 +19,23 @@ export async function loadMatchWorkspaceModel(demoId: string): Promise<MatchWork
     radarAssetStatus: mapAssets.status,
     radarAssetRevision: mapAssets.revision,
   });
+}
+
+/** Decode only the replay projection; no scoreboard or round-result analysis runs here. */
+export async function loadRawMatchReplay(
+  demoId: string,
+): Promise<{ replay: WorkspaceReplay; map: MapView }> {
+  const pkg = await getDemoPackage(demoId);
+  const mapAssets = await resolveStudioMapAssets(pkg.match.mapName);
+  return {
+    replay: buildWorkspaceReplay(pkg),
+    map: {
+      name: pkg.match.mapName,
+      radarImageUrl: mapAssets.upperUrl,
+      lowerRadarImageUrl: mapAssets.lowerUrl,
+      calibrated: !!mapAssets.calibration,
+      assetStatus: mapAssets.status,
+      assetRevision: mapAssets.revision,
+    },
+  };
 }

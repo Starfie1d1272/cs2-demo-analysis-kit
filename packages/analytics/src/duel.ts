@@ -1,4 +1,4 @@
-import { selectRoundBombLifecycle } from '@cs2dak/core';
+import { selectRoundBombLifecycle, assertTrustedRoundResults } from '@cs2dak/core';
 import {
   deriveReplayClock,
   duelClassificationLabel,
@@ -329,6 +329,7 @@ export function extractDuelInsightsFacts(
   input: DuelInsightsInput,
   options: DuelInsightsOptions = {},
 ): DuelInsightsFacts {
+  assertTrustedRoundResults(input.pkg);
   const visibility = options.visibilityFor?.(input.pkg.match.mapName) ?? null;
   const teamNames = {
     teamA: input.pkg.match.teamA.name ?? 'Team A',

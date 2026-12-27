@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import JSZip from "jszip";
 import { beforeAll, expect, it } from "vitest";
-import { buildPlayerRoundPerformanceFacts,normalizeDemoPackage,parsePackageJson } from "@cs2dak/core";
+import { buildPlayerRoundPerformanceFacts, createReplaySource, normalizeDemoPackage, parsePackageJson } from "@cs2dak/core";
 import { deriveRRSignals } from "@cs2dak/analytics";
 import { analyzeDemoPackage, buildRatingSpatialContext,buildSeasonCohort } from "@cs2dak/pipeline";
 import { demoPackageSchema } from "@cs2dak/contract";
-import { loadDemoPackageFromZip } from "./index.js";
+import { loadDemoPackageFromZip, loadReplaySourceFromZip } from "./index.js";
 import { extractMatchMapIntelligenceFacts } from "@cs2dak/tactics";
 
 let bytes: Uint8Array;
@@ -37,6 +37,64 @@ it("imports a real cs2df ZIP with exact identity, event counts and canonical ana
     .toMatchObject({ kills: 10, deaths: 12 });
   expect(bundle.playerRoundFacts).toHaveLength(140);
   expect(bundle.provenance.sourceDemoHash).toBe(pkg.manifest.demo?.hash);
+});
+
+it("opens only replay inputs and preserves the true 3.0 grid, post-result tail and effective HP", async () => {
+  const zip = await archive();
+  const { files } = JSON.parse(await zip.file("manifest.json")!.async("string"));
+  // None of these files belongs to the replay producer.
+  for (const key of ["duels", "blinds", "playerStats", "clutches"]) zip.file(files[key], "{bad");
+  const pkg = await loadReplaySourceFromZip(await encoded(zip));
+  const source = createReplaySource(pkg)!;
+  expect(pkg.manifest.schemaVersion).toBe("cs2-demo-format/3.0");
+  expect(source.roundNumbers).toHaveLength(14);
+  const round = source.round(1);
+  const { frames, loadout } = round.players[0]!;
+  expect(round).toMatchObject({
+    sourceId: source.sourceId, frameCount: 609, officialEndTick: 5821, targetEndTick: 6141,
+    groundWeapons: null,
+  });
+  expect(frames[0]).toMatchObject({
+    tick: 1274, x: -1832, y: -1160, z: -416, grenades: [], hasHelmet: null, isScoped: null, ammo: null,
+  });
+  expect(loadout?.hasHelmet).toBe(false);
+  expect(frames.at(-1)?.tick).toBe(6138);
+  expect(round.shots?.[0]).toMatchObject({ tick: 1291, ammo: null, posture: null });
+  expect(round.grenades[0]?.firePoints).toBeNull();
+  expect(round.kills[0]?.killerBlinded).toBeNull();
+  expect(round.damages.reduce((sum, hit) => hit.enemy ? sum + hit.healthDamage : sum, 0)).toBe(700);
+  expect(() => source.round(15)).toThrow(RangeError);
+});
+
+it("bounds a missing C4 pickup by the next observed carrier, preserving both drop locations", async () => {
+  const pkg = await loadReplaySourceFromZip(bytes);
+  // Reproduce two observed consecutive-drop sequences by removing only the first
+  // pickup from a real Nuke round. The next held sample is three ticks later.
+  const bombs = pkg.bombs.filter(event => event.tick !== 17386);
+  const round = createReplaySource({ ...pkg, bombs })!.round(3);
+  expect(round.groundBombs.slice(0, 2)).toEqual([
+    { x: 979, y: -2123, z: -416, startTick: 16392, endTick: 17389 },
+    { x: 921, y: -1617, z: -416, startTick: 20246, endTick: 20389 },
+  ]);
+  expect(round.bombEvents.map(e => e.tick)).toEqual([16392, 20246, 20389, 20456, 21124]);
+});
+
+it("distinguishes missing observations from an empty stream and rejects mismatched replay identity", async () => {
+  const pkg = await loadReplaySourceFromZip(bytes);
+  const missing = { ...pkg, shots: undefined };
+  expect(createReplaySource(missing)!.round(1).shots).toBeNull();
+  const empty = { ...pkg, shots: { ...pkg.shots!, tracks: [] }, weapons: [] };
+  const round = createReplaySource(empty, "one")!.round(1);
+  expect(round.shots).toEqual([]);
+  expect(round.groundWeapons).toEqual([]);
+  expect(round.sourceId).toBe("one");
+  expect(createReplaySource({ ...pkg, replay: undefined })).toBeNull();
+  expect(() => createReplaySource({ ...pkg, match: { ...pkg.match, tickrate: 128 } })).toThrow(/tickrate/);
+  const grid = pkg.replay!.rounds[0]!;
+  const selectGrid = (first: typeof grid) =>
+    createReplaySource({ ...pkg, replay: { ...pkg.replay!, rounds: [first] } })!.round(1);
+  expect(() => selectGrid({ ...grid, players: [...grid.players, grid.players[0]!] })).toThrow(/playerIndex/);
+  expect(() => selectGrid({ ...grid, startTick: pkg.rounds[1]!.startTick })).toThrow(/boundary/);
 });
 
 it("rejects an absent required event stream rather than manufacturing an empty one", async () => {

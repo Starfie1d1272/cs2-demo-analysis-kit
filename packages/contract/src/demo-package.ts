@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { invalidOptionalPlayerReference as invalidPlayerReference } from 'cs2-demo-format/model';
 import { consumerManifestSchema, parseDemoFile, type DemoFileKey } from 'cs2-demo-format/consumer';
 
 // Non-ZIP input follows exactly the same per-file validation as openDemoPackage.
@@ -36,32 +37,24 @@ const packageFiles = z.object({
 });
 export type DemoPackage = z.infer<typeof packageFiles>;
 
-// Column shape and dictionaries are local to a file. Player references become
-// checkable only when an optional stream is joined to the roster.
-export function invalidPlayerReference(
-  streams: Pick<DemoPackage, 'replay' | 'duels' | 'shots' | 'weapons'>,
-  count: number,
-) {
-  const invalid = (index: number | null) => index !== null && index >= count;
-  const badPlayer = (track: { playerIndex: number }) => invalid(track.playerIndex);
-  if (
-    streams.replay?.rounds.some(
-      (r) => r.players.some(badPlayer) || r.projectiles.some((p) => invalid(p.throwerIndex)),
-    )
-  )
-    return 'replay';
-  if (
-    streams.duels?.windows.some(
-      (w) =>
-        w.players.some(badPlayer) ||
-        w.anchors.some((a) => invalid(a.attackerIndex) || invalid(a.victimIndex)),
-    )
-  )
-    return 'duels';
-  if (streams.shots?.tracks.some(badPlayer)) return 'shots';
-  if (streams.weapons?.some((w) => invalid(w.previousOwnerIndex))) return 'weapons';
-  return null;
-}
+/** Files consumed by the single-round replay producer. No placeholder analysis streams. */
+export type ReplaySource = Pick<
+  DemoPackage,
+  | 'manifest'
+  | 'match'
+  | 'players'
+  | 'rounds'
+  | 'playerEconomies'
+  | 'kills'
+  | 'damages'
+  | 'bombs'
+  | 'grenades'
+  | 'shots'
+  | 'replay'
+  | 'weapons'
+>;
+
+export { invalidPlayerReference };
 
 export const demoPackageSchema = packageFiles.superRefine((pkg, ctx) => {
   const key = invalidPlayerReference(pkg, pkg.players.length);

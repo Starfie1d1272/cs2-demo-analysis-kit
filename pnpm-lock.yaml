@@ -243,6 +243,9 @@ importers:
       '@cs2-toolkit/game-data':
         specifier: 1.0.0
         version: 1.0.0
+      '@cs2-toolkit/replay':
+        specifier: 0.1.0
+        version: 0.1.0(react@19.3.1)
       '@cs2dak/analytics':
         specifier: workspace:*
         version: link:../../packages/analytics
@@ -406,8 +409,8 @@ importers:
   packages/contract:
     dependencies:
       cs2-demo-format:
-        specifier: 6.1.0
-        version: 6.1.0(jszip@3.10.2)(zod@4.6.7)
+        specifier: 6.2.0
+        version: 6.2.0(jszip@3.10.2)(zod@4.6.7)
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -427,8 +430,8 @@ importers:
         specifier: workspace:*
         version: link:../contract
       cs2-demo-format:
-        specifier: 6.1.0
-        version: 6.1.0(jszip@3.10.2)(zod@4.6.7)
+        specifier: 6.2.0
+        version: 6.2.0(jszip@3.10.2)(zod@4.6.7)
       jszip:
         specifier: ^3.10.2
         version: 3.10.2
@@ -490,6 +493,9 @@ importers:
       '@cs2-toolkit/game-data':
         specifier: 1.0.0
         version: 1.0.0
+      '@cs2-toolkit/replay':
+        specifier: 0.1.0
+        version: 0.1.0(react@19.3.1)
       '@cs2dak/maps':
         specifier: workspace:*
         version: link:../maps
@@ -512,8 +518,11 @@ importers:
         specifier: 1.0.0
         version: 1.0.0
       '@cs2-toolkit/radar':
-        specifier: 1.0.0
-        version: 1.0.0(react@19.3.1)
+        specifier: 1.1.0
+        version: 1.1.0(react@19.3.1)
+      '@cs2-toolkit/replay':
+        specifier: 0.1.0
+        version: 0.1.0(react@19.3.1)
       '@cs2dak/maps':
         specifier: workspace:*
         version: link:../maps
@@ -732,14 +741,18 @@ packages:
     resolution: {integrity: sha512-TISh2eb5c0ItdnenAL+3TDGUvTWOITLqra3jSAFKnKcprsaYxvs44nMDz9GRznmcUFUkbrVfxQA8IXVph20d8Q==}
     engines: {node: '>=22.0.0'}
 
-  '@cs2-toolkit/radar@1.0.0':
-    resolution: {integrity: sha512-DY2ndoWGihr0Piuh2FMSXRtpSPyM1y1wgnkqdgFGRqu2Duj2j8xnv3EfVYAvguKuBlN+vE8cXekB2U/bkCz8vg==}
+  '@cs2-toolkit/radar@1.1.0':
+    resolution: {integrity: sha512-6P7/x1AbaJvxz127z9NvjMyVYOSib1DjfxLrW+MT7H2rc4Jp0KFcNRzeCMe0Pr+mvv3g9LLCmTE5p8BPraWn8w==}
     engines: {node: '>=22.0.0'}
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
       react:
         optional: true
+
+  '@cs2-toolkit/replay@0.1.0':
+    resolution: {integrity: sha512-xNtf4NKd7YSWe+967RRsozbZyvQAr9Bc+u41NW15V9V37XGS+twcxsVuLFqp8dOekXwzliwtcOGhSkP2Z+gt9A==}
+    engines: {node: '>=22.0.0'}
 
   '@cs2-toolkit/stats@1.0.0':
     resolution: {integrity: sha512-C5OdmgptubziQlKcqgayKenENzBPuPZmHS+k4S+mWrwV3k0CPWIKjz8rgTbNnMJnKqNSGgVOfSKgsRv3YjwvoQ==}
@@ -1228,8 +1241,8 @@ packages:
   core-util-is@1.0.3:
     resolution: {integrity: sha512-ZQBvi1DcpJ4GDqanjucZ2Hj3wEO5pZDS89BWbkcrvdxksJorwUDDZamX9ldFkp9aw2lmBDLgkObEA4DWNJ9FYQ==}
 
-  cs2-demo-format@6.1.0:
-    resolution: {integrity: sha512-HRCnoqX9quh9fBZmqOmVlD59+rDqFUoUjqPYDUfrH4ab6Vvuwh7o2Ajys+hTZrQwJ2S8sduPp6vnzGgltpA3ew==}
+  cs2-demo-format@6.2.0:
+    resolution: {integrity: sha512-5ZZ7Krt+ir5YUFrsLYu0agZ66cuIot7sDFF3BRR4PhKOf1xeQ2LOC9XgLsYLfwsttecVvdAnkRf8iAqMjIIy6g==}
     engines: {node: '>=24.0.0'}
     peerDependencies:
       jszip: ^3.10.2
@@ -1932,11 +1945,18 @@ snapshots:
 
   '@cs2-toolkit/game-data@1.0.0': {}
 
-  '@cs2-toolkit/radar@1.0.0(react@19.3.1)':
+  '@cs2-toolkit/radar@1.1.0(react@19.3.1)':
     dependencies:
       '@cs2-toolkit/game-data': 1.0.0
     optionalDependencies:
       react: 19.3.1
+
+  '@cs2-toolkit/replay@0.1.0(react@19.3.1)':
+    dependencies:
+      '@cs2-toolkit/game-data': 1.0.0
+      '@cs2-toolkit/radar': 1.1.0(react@19.3.1)
+    transitivePeerDependencies:
+      - react
 
   '@cs2-toolkit/stats@1.0.0': {}
 
@@ -2208,7 +2228,7 @@ snapshots:
 
   core-util-is@1.0.3: {}
 
-  cs2-demo-format@6.1.0(jszip@3.10.2)(zod@4.6.7):
+  cs2-demo-format@6.2.0(jszip@3.10.2)(zod@4.6.7):
     dependencies:
       zod: 4.6.7
     optionalDependencies:

@@ -9,20 +9,8 @@ import {
 import {
   matchWorkspaceModelSchema,
   type MatchWorkspaceModel,
-  type WorkspaceKillEvent,
-  type WorkspaceReplayFrame,
-  type WorkspaceReplayLoadout,
-  type WorkspaceReplayRound,
-  type WorkspaceReplayShotEvent,
-  type WorkspaceReplayDamageEvent,
   type WorkspaceSpatialPoint,
 } from '@cs2dak/presentation';
-import {
-  decodeReplayTrack,
-  decodeProjectile,
-  decodeShotTrack,
-  decodeReplayFlags,
-} from '@cs2dak/contract';
 
 import {
   groupBy,
@@ -36,8 +24,7 @@ import {
   activePhaseDamages,
   aggregatePlayerRoundPerformanceFacts,
   assertPlayerRoundPerformanceFacts,
-  deriveKillTrades,
-  selectRoundBombLifecycle,
+  createReplaySource,
   type PlayerRoundPerformanceFacts,
 } from '@cs2dak/core';
 import { buildMatchBuyQuality } from './insights.js';
@@ -75,7 +62,7 @@ export function buildMatchWorkspaceFromAnalysis(
   }));
 
   return matchWorkspaceModelSchema.parse({
-    version: 'cs2-demo-analysis-kit/workspace-0.3',
+    version: 'cs2-demo-analysis-kit/workspace-0.4',
     sourceSchemaVersion: bundle.sourceSchemaVersion,
     title: view.title,
     subtitle: view.subtitle,
@@ -863,352 +850,52 @@ function buildWorkspaceMap(
   };
 }
 
-function buildWorkspaceReplay(pkg: DemoPackage) {
-  const replay = pkg.replay;
-  if (!replay) {
+export function buildWorkspaceReplay(pkg: DemoPackage) {
+  const source = createReplaySource(pkg);
+  if (!source)
     return {
       available: false,
       sampleRate: null,
       tickrate: null,
       rounds: [],
-      capabilities: {
-        hasDefuseKit: false,
-      },
+      capabilities: { hasDefuseKit: false },
     };
-  }
-
-  const matchId = `${pkg.match.mapName}:${pkg.manifest.demo.hash ?? pkg.manifest.demo.sourceFileName ?? 'match'}`;
-  const shotStream = pkg.shots;
-  const shotsByRound = new Map<number, WorkspaceReplayShotEvent[]>();
-  if (shotStream)
-    for (const raw of shotStream.tracks) {
-      const track = decodeShotTrack(raw, shotStream, pkg.players);
-      const playerSteamId64 = track.player.steamId64;
-      if (!playerSteamId64) continue;
-      const shots = shotsByRound.get(track.roundNumber) ?? [];
-      track.tick.forEach((tick, index) => {
-        if (!Number.isInteger(tick) || tick <= 0) return;
-        shots.push({
-          tick,
-          playerSteamId64,
-          weapon: track.weapon[index] ?? null,
-        });
-      });
-      shotsByRound.set(track.roundNumber, shots);
-    }
-  const damagesByRound = groupBy(pkg.damages, (damage) => damage.roundNumber);
-  const { tradeKills } = deriveKillTrades(pkg);
-  const killsByRound = groupBy(pkg.kills, (k) => k.roundNumber);
-  const grenadesByRound = groupBy(pkg.grenades, (g) => g.roundNumber);
-  const bombsByRound = groupBy(pkg.bombs, (b) => b.roundNumber);
-  const roundsByNumber = new Map(pkg.rounds.map((r) => [r.roundNumber, r]));
-  const endTickByRound = new Map(pkg.rounds.map((r) => [r.roundNumber, r.endTick]));
-  const sortedPackageRounds = [...pkg.rounds].sort((a, b) => a.startTick - b.startTick);
-  const targetEndTickByRound = new Map<number, number>();
-  sortedPackageRounds.forEach((round, index) => {
-    const nextStartTick = sortedPackageRounds[index + 1]?.startTick;
-    if (nextStartTick != null) {
-      targetEndTickByRound.set(round.roundNumber, nextStartTick);
-    }
-  });
-  const economyByRoundPlayer = new Map(
-    pkg.playerEconomies.map((row) => [`${row.roundNumber}:${row.playerIndex}`, row]),
-  );
 
   let hasDefuseKit = false;
-  const rounds = replay.rounds.map((roundRow) => {
-    const sourceRound = roundsByNumber.get(roundRow.roundNumber);
-    const tracks = roundRow.players.map((track) => decodeReplayTrack(track, replay, pkg.players));
-    const sideForTeam = (teamKey: TeamKey | null | undefined) => {
-      if (!sourceRound || !teamKey) return null;
-      return teamKey === 'teamA' ? sourceRound.teamASide : sourceRound.teamBSide;
-    };
-
-    const officialEndTick = endTickByRound.get(roundRow.roundNumber);
-    const targetEndTick = targetEndTickByRound.get(roundRow.roundNumber);
-
-    return {
-      roundNumber: roundRow.roundNumber,
-      startTick: roundRow.startTick,
-      freezeEndTick: sourceRound?.freezeEndTick ?? roundRow.startTick,
-      tickStep: roundRow.tickStep,
-      frameCount: roundRow.frameCount,
-      officialEndTick,
-      targetEndTick,
-      kills: buildRoundKills(pkg, killsByRound.get(roundRow.roundNumber) ?? [], tradeKills),
-      shots: shotsByRound.get(roundRow.roundNumber) ?? [],
-      damages: (damagesByRound.get(roundRow.roundNumber) ?? []).flatMap(
-        (damage): WorkspaceReplayDamageEvent[] => {
-          const victimSteamId64 = pkg.players[damage.victimIndex]?.steamId64;
-          if (!victimSteamId64 || damage.healthDamage <= 0) return [];
-          return [
-            {
-              tick: damage.tick,
-              victimSteamId64,
-              attackerSteamId64:
-                damage.attackerIndex == null
-                  ? null
-                  : (pkg.players[damage.attackerIndex]?.steamId64 ?? null),
-              healthDamage: damage.healthDamage,
-            },
-          ];
-        },
-      ),
-      grenades: (grenadesByRound.get(roundRow.roundNumber) ?? []).map((row) => ({
-        grenade: row.grenade,
-        grenadeId: row.grenadeId != null ? String(row.grenadeId) : null,
-        throwerIndex: row.throwerIndex ?? null,
-        firePoints: (row.firePoints ?? []).map(({ x, y, z }) => ({ x, y, z })),
-        throwerSide: sideForTeam(pkg.players[row.throwerIndex]?.teamKey),
-        throwTick: row.throwTick,
-        effectTick: row.effectTick,
-        destroyTick: row.destroyTick,
-        throwX: row.throwPosition.x,
-        throwY: row.throwPosition.y,
-        effectX: row.effectPosition.x,
-        effectY: row.effectPosition.y,
-        effectZ: row.effectPosition.z,
-      })),
-      // v2.3+ 导出包才带飞行轨迹；旧包置空，渲染端按"无数据"处理
-      projectiles: roundRow.projectiles.map((proj) => {
-        const { grenade, throwerIndex, startTick, x, y, z } = decodeProjectile(
-          proj,
-          roundRow,
-          replay,
-          pkg.players,
-        );
-        return { grenade, throwerIndex, startTick, x, y, z };
-      }),
-      bomb: buildRoundBomb(bombsByRound.get(roundRow.roundNumber) ?? []),
-      groundBombs: buildGroundBombs(
-        bombsByRound.get(roundRow.roundNumber) ?? [],
-        targetEndTick ??
-          officialEndTick ??
-          roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
-      ),
-      groundDefusers: buildGroundDefusers(
-        roundRow,
-        tracks,
-        sourceRound?.freezeEndTick ?? roundRow.startTick,
-        targetEndTick ??
-          officialEndTick ??
-          roundRow.startTick + roundRow.frameCount * roundRow.tickStep,
-      ),
-      players: tracks.map((player) => {
-        const replayPlayer = player.player;
-        const economy = economyByRoundPlayer.get(`${roundRow.roundNumber}:${player.playerIndex}`);
-        // 此位选手本回合是否戴头盔（player-economies 逐回合数据，全帧相同）
-        const hasHelmet = economy?.hasHelmet ?? false;
-        const loadout = loadoutForEconomy(economy);
-        const frames: WorkspaceReplayFrame[] = [];
-        for (let index = 0; index < roundRow.frameCount; index += 1) {
-          const flags = decodeReplayFlags(player.flags[index] ?? 0);
-          const frame = {
-            tick: roundRow.startTick + index * roundRow.tickStep,
-            x: player.x[index] ?? 0,
-            y: player.y[index] ?? 0,
-            z: player.z[index] ?? 0,
-            yaw: player.yaw[index] ?? 0,
-            hp: player.hp[index] ?? 0,
-            armor: player.armor?.[index] ?? 0,
-            weapon: weaponName(player.weapon[index] ?? null),
-            grenades: normalizeHeldGrenades(player.grenades[index]),
-            alive: flags.alive,
-            flashed: (player.flash?.[index] ?? 0) > 0,
-            flashRemainingSeconds: Math.max(0, (player.flash?.[index] ?? 0) / 10),
-            hasDefuseKit: flags.hasDefuseKit,
-            hasBomb: flags.hasBomb,
-            hasHelmet,
-          };
-          if (frame.hasDefuseKit) {
-            hasDefuseKit = true;
-          }
-          frames.push(frame);
-        }
-        return {
-          playerIndex: player.playerIndex,
-          steamId64: replayPlayer?.steamId64 ?? String(player.playerIndex),
-          name: replayPlayer?.name ?? `Player ${player.playerIndex}`,
-          teamKey: replayPlayer?.teamKey ?? 'teamA',
-          side: sideForTeam(replayPlayer?.teamKey) ?? 't',
-          loadout,
-          frames,
-        };
-      }),
-    };
+  const rounds = source.roundNumbers.map((number) => {
+    const round = source.round(number);
+    // This workspace owns the newly decoded rows. Apply display labels here
+    // without allocating a second copy of every frame or changing ZIP columns.
+    for (const player of round.players) {
+      for (const frame of player.frames) {
+        hasDefuseKit ||= frame.hasDefuseKit;
+        labelHeldWeapon(frame);
+      }
+    }
+    for (const kill of round.kills) kill.weapon = displayWeaponName(kill.weapon);
+    return round;
   });
 
   return {
     available: true,
-    matchId,
-    sampleRate: replay.meta.sampleRate,
-    tickrate: replay.meta.tickrate,
+    matchId: source.sourceId,
+    sampleRate: source.sampleRate,
+    tickrate: source.tickrate,
     rounds,
-    capabilities: {
-      hasDefuseKit,
-    },
+    capabilities: { hasDefuseKit },
   };
 }
 
-const HELD_GRENADE_TYPES = new Set([
-  'flashbang',
-  'smoke',
-  'molotov',
-  'incendiary',
-  'hegrenade',
-  'decoy',
-]);
-
-function loadoutForEconomy(
-  economy: DemoPackage['playerEconomies'][number] | undefined,
-): WorkspaceReplayLoadout {
-  const maybeGrenades = (economy as { grenades?: unknown } | undefined)?.grenades;
-  const rawGrenades = Array.isArray(maybeGrenades) ? maybeGrenades : [];
-  return {
-    primaryWeapon: economy?.primaryWeapon ?? null,
-    secondaryWeapon: economy?.secondaryWeapon ?? null,
-    grenadeCount: economy?.grenadeCount ?? 0,
-    grenades: rawGrenades.filter(
-      (value): value is WorkspaceReplayLoadout['grenades'][number] =>
-        typeof value === 'string' && HELD_GRENADE_TYPES.has(value),
-    ),
-  };
-}
-
-function normalizeHeldGrenades(value: unknown): WorkspaceReplayLoadout['grenades'] {
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (item): item is WorkspaceReplayLoadout['grenades'][number] =>
-      typeof item === 'string' && HELD_GRENADE_TYPES.has(item),
-  );
-}
-
-/** 从 bombs.json 取该回合 C4 锚点：plant 位置定格，defuse/explode 决定终态。 */
-function buildRoundBomb(events: DemoPackage['bombs']): WorkspaceReplayRound['bomb'] {
-  const lifecycle = selectRoundBombLifecycle(events);
-  if (!lifecycle) return null;
-  return {
-    plantTick: lifecycle.plant.tick,
-    x: lifecycle.plant.position.x,
-    y: lifecycle.plant.position.y,
-    z: lifecycle.plant.position.z,
-    defuseTick: lifecycle.defuseTick,
-    explodeTick: lifecycle.explodeTick,
-  };
-}
-
-/** dropped → 下一次 picked_up / planted / exploded / defused 构成一段地面区间。 */
-function buildGroundBombs(
-  events: DemoPackage['bombs'],
-  roundEndTick: number,
-): WorkspaceReplayRound['groundBombs'] {
-  const sorted = [...events].sort((a, b) => a.tick - b.tick);
-  const intervals: { startTick: number; endTick: number; x: number; y: number; z: number }[] = [];
-  for (let i = 0; i < sorted.length; i += 1) {
-    if (sorted[i].type !== 'dropped') continue;
-    const drop = sorted[i];
-    // 找下一个相关事件：picked_up / planted / defused / exploded
-    const next = sorted
-      .slice(i + 1)
-      .find(
-        (e) =>
-          e.type === 'picked_up' ||
-          e.type === 'planted' ||
-          e.type === 'defused' ||
-          e.type === 'exploded',
-      );
-    intervals.push({
-      startTick: drop.tick,
-      endTick: next?.tick ?? roundEndTick,
-      x: drop.position.x,
-      y: drop.position.y,
-      z: drop.position.z,
-    });
-  }
-  return intervals;
-}
-
-/**
- * 拆弹器掉落区间：CS2 中 kit 只在持有者阵亡时落地（不可手动丢弃）。
- * 逐帧扫描每名玩家的存活位（flags&1）与持 kit 位（flags&4）：
- *  - 阵亡掉落：上一帧"存活且持 kit" → 本帧"阵亡" ⇒ 在上一帧位置生成一个落地 kit；
- *  - 被捡起：某玩家存活且 kit 由无变有（freezeEnd 之后，排除买阶段初始持有）⇒ 关闭最早一个落地 kit（FIFO）。
- * 未被捡起的落地 kit 持续到回合结束（符合"钳子一直留在地上"）。
- */
-function buildGroundDefusers(
-  roundRow: NonNullable<DemoPackage['replay']>['rounds'][number],
-  decoded: ReturnType<typeof decodeReplayTrack>[],
-  freezeEndTick: number,
-  roundEndTick: number,
-): WorkspaceReplayRound['groundDefusers'] {
-  const result: WorkspaceReplayRound['groundDefusers'] = [];
-  const active: Array<{ startTick: number; x: number; y: number; z: number }> = [];
-  for (let i = 1; i < roundRow.frameCount; i += 1) {
-    const tick = roundRow.startTick + i * roundRow.tickStep;
-    if (tick < freezeEndTick) continue;
-    for (const p of decoded) {
-      const { alive: prevAlive, hasDefuseKit: prevKit } = decodeReplayFlags(p.flags[i - 1] ?? 0);
-      const { alive: curAlive, hasDefuseKit: curKit } = decodeReplayFlags(p.flags[i] ?? 0);
-      if (prevAlive && prevKit && !curAlive) {
-        active.push({
-          startTick: tick,
-          x: p.x[i - 1] ?? 0,
-          y: p.y[i - 1] ?? 0,
-          z: p.z[i - 1] ?? 0,
-        });
-      }
-      if (curAlive && !prevKit && curKit && active.length > 0) {
-        const dropped = active.shift()!;
-        result.push({ ...dropped, endTick: tick });
-      }
-    }
-  }
-  for (const dropped of active) result.push({ ...dropped, endTick: roundEndTick });
-  return result;
-}
-
-function weaponName(raw: string | null): string | null {
+function labelHeldWeapon(frame: { weapon: string | null; weaponKey?: string | null }) {
+  const raw = frame.weapon;
+  frame.weaponKey = raw;
   if (!raw) {
-    return null;
+    frame.weapon = null;
+    return;
   }
   // Only reject purely-numeric entries (untranslated weapon dict indices).
   // Display names with spaces (e.g. "M9 Bayonet") are intentionally allowed through
   // so displayWeaponName can match them via its knife/bayonet patterns.
   const normalized = normalizeWeapon(raw);
-  return /^\d+$/.test(normalized) ? null : displayWeaponName(raw);
-}
-
-function buildRoundKills(
-  pkg: DemoPackage,
-  kills: DemoPackage['kills'],
-  tradeKills: ReadonlySet<DemoPackage['kills'][number]>,
-): WorkspaceKillEvent[] {
-  return kills.map((kill, index) => {
-    const weaponRaw = kill.weapon;
-    const killerSteamId =
-      kill.killerIndex != null ? (pkg.players[kill.killerIndex]?.steamId64 ?? null) : null;
-    const victimSteamId = pkg.players[kill.victimIndex]?.steamId64 ?? '';
-    const killerTeamKey =
-      kill.killerIndex != null ? (pkg.players[kill.killerIndex]?.teamKey ?? null) : null;
-    return {
-      id: `kf-${kill.roundNumber}-${kill.tick}-${index}`,
-      tick: kill.tick,
-      killerName: nameForSteamId(pkg, killerSteamId),
-      killerTeamKey,
-      victimName: nameForSteamId(pkg, victimSteamId) ?? victimSteamId,
-      weapon: displayWeaponName(weaponRaw),
-      headshot: kill.headshot,
-      throughSmoke: kill.throughSmoke,
-      noScope: kill.noScope,
-      flashAssist: kill.flashAssist,
-      tradeKill: tradeKills.has(kill),
-      wallbang: kill.penetratedObjects > 0,
-      killerX: kill.killerPosition?.x ?? null,
-      killerY: kill.killerPosition?.y ?? null,
-      killerZ: kill.killerPosition?.z ?? null,
-      victimX: kill.victimPosition.x,
-      victimY: kill.victimPosition.y,
-      victimZ: kill.victimPosition.z,
-    };
-  });
+  frame.weapon = /^\d+$/.test(normalized) ? null : displayWeaponName(raw);
 }

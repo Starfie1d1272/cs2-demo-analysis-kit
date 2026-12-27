@@ -178,7 +178,8 @@ try {
           for (const { specifier } of packageImports(readFileSync(file, 'utf8'), file)) {
             assert.ok(
               !specifier.startsWith('cs2-demo-format/') ||
-                (n === 'contract' && specifier === 'cs2-demo-format/consumer'),
+                (n === 'contract' &&
+                  ['cs2-demo-format/consumer', 'cs2-demo-format/model'].includes(specifier)),
               `${file}: facts artifact imports a forbidden format subpath ${specifier}`,
             );
           }

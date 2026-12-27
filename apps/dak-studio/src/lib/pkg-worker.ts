@@ -108,7 +108,7 @@ self.onmessage = async (event: MessageEvent<InMsg>) => {
       visibilityFor: (name) => (name === mapName ? bvh : null),
       calloutGrid,
     });
-    const meta = metaFromPackage(pkg);
+    const meta = metaFromPackage(pkg, !!data.analysisRestriction);
     self.postMessage({
       id: msg.id,
       diagnostics,

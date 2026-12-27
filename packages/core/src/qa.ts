@@ -1,4 +1,5 @@
 import type { DemoPackage, QaIssue, QaReport } from '@cs2dak/contract';
+import { roundResultIssues } from './round-integrity.js';
 import { isNamedWeapon, normalizeWeapon, round } from './utils.js';
 
 export interface ScoreboardFieldAvailability {
@@ -19,7 +20,7 @@ export function buildQaReport(
   pkg: DemoPackage,
   additionalIssues: readonly QaIssue[] = [],
 ): QaReport {
-  const issues: QaIssue[] = [...additionalIssues];
+  const issues: QaIssue[] = [...additionalIssues, ...roundResultIssues(pkg)];
   const roundNumbers = pkg.rounds.map((round) => round.roundNumber).sort((a, b) => a - b);
   const roundsByNumber = new Map(pkg.rounds.map((round) => [round.roundNumber, round]));
   // 3.0.3+: 非最终回合的事件窗口延伸到下一回合 startTick 前
@@ -52,29 +53,6 @@ export function buildQaReport(
       message: `Match score is ${pkg.match.teamA.score}:${pkg.match.teamB.score}, but rounds imply ${teamAScore}:${teamBScore}.`,
       path: 'match',
     });
-  }
-
-  for (const roundRow of pkg.rounds) {
-    if (!(
-      roundRow.startTick <= roundRow.freezeEndTick && roundRow.freezeEndTick <= roundRow.endTick
-    )) {
-      issues.push({
-        severity: 'error',
-        code: 'rounds.invalid_tick_order',
-        message: `Round ${roundRow.roundNumber} has invalid tick order.`,
-        path: 'rounds',
-      });
-    }
-    const expectedWinnerSide =
-      roundRow.winnerTeamKey === 'teamA' ? roundRow.teamASide : roundRow.teamBSide;
-    if (roundRow.winnerSide !== expectedWinnerSide) {
-      issues.push({
-        severity: 'error',
-        code: 'rounds.winner_side_mismatch',
-        message: `Round ${roundRow.roundNumber} winnerSide does not match winnerTeamKey side.`,
-        path: 'rounds',
-      });
-    }
   }
 
   const checkEventTick = (

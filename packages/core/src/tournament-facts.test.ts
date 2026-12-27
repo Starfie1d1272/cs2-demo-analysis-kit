@@ -53,6 +53,7 @@ describe('extractTournamentSourceFacts & projectTournamentMapFacts', () => {
       })),
     ];
     const pkg = {
+      manifest: { schemaVersion: 'cs2-demo-format/3.1', tickrate: 64, files: {} },
       match: { mapName: 'de_nuke' },
       players,
       rounds: rounds.map((row) => ({
@@ -60,8 +61,8 @@ describe('extractTournamentSourceFacts & projectTournamentMapFacts', () => {
         startTick: row.roundNumber * 1000,
         freezeEndTick: row.roundNumber * 1000 + 100,
         endTick: row.roundNumber * 1000 + 900,
-        teamASide: 't' as const,
-        teamBSide: 'ct' as const,
+        teamASide: row.winnerTeamKey === 'teamA' ? row.winnerSide : row.winnerSide === 'ct' ? 't' : 'ct',
+        teamBSide: row.winnerTeamKey === 'teamB' ? row.winnerSide : row.winnerSide === 'ct' ? 't' : 'ct',
       })),
       kills: [
         {

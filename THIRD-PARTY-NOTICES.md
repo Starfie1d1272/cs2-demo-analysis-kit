@@ -12,7 +12,7 @@
 ## 改编算法
 
 - **simpleheat**（Vladimir Agafonkin，BSD-2-Clause）—
-  `packages/react/src/components/HeatmapCanvas.tsx` 的两段式热力图渲染算法改编自
+  `@cs2-toolkit/replay/heatmap` 提供给 `HeatmapCanvas` 的两段式热力图渲染算法改编自
   simpleheat，并参考了 CS Demo Manager（MIT）的参数默认值。
 
 ## 设计借鉴（无代码复制）

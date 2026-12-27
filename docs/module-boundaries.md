@@ -23,7 +23,7 @@ pipeline 编排上述单场 / 跨场执行链
 | `cs2-demo-format`        | 定义 v3 DemoPackage 数据合同，解析并校验 v3 ZIP                  | 原始 `.dem` 解析、分析、评分、展示          | Schema、类型、ZIP parser、validator |
 | `cs2df`                  | 将原始 `.dem` 确定性导出为合法 v3 DemoPackage                   | RR/PRISM、产品展示、业务持久化              | v3 ZIP、导出报告            |
 | Python CLI / GUI         | 提供 cs2df 的本地 GUI / DAK Studio 桥 / 打包壳                  | 维护独立 parser/exporter、分析或展示实现    | GUI、Studio bridge、桌面应用 |
-| `@cs2dak/contract`       | 定义原始输入与基础事实合同；从原版上游编译格式 schema/声明                 | 复制 `cs2-demo-format` schema、纯展示合同、实现分析逻辑 | Zod schema、TypeScript 类型 |
+| `@cs2dak/contract`       | 对接官方格式、无 ZIP 依赖的 model 与 DAK 基础事实合同                 | 复制 `cs2-demo-format` schema、纯展示合同、实现分析逻辑 | Zod schema、TypeScript 类型 |
 | `@cs2dak/demo-io` | ZIP 加载、流选择与输入诊断 | 事件归因、评分、UI | DemoPackage |
 | `@cs2dak/rating` | RR/PRISM DTO 与原版公式接线 | Demo 解析、事实提取、空间分析 | 评分结果 |
 | `@cs2dak/map-assets` | 地图数据与显式 Node/browser loader | 空间推导、评分、UI | nav/zone/route/grid/tri 输入 |
@@ -45,6 +45,12 @@ pipeline 编排上述单场 / 跨场执行链
 | CS2 Insight Agent        | 高光录制软件，复用本仓库 demo 展示模块                          | 复制 Demo 解析与评分逻辑                    | 产品                        |
 
 DAK Studio 拥有本地 I/O、存储查询、页面组合与产品领域状态和用户资料；共享事实、算法与可复用展示原语仍归各公共包。纯函数或纯展示本身不决定公共 API。
+
+## 独立回放消费
+
+[浏览器 Worker 示例](examples/replay.worker.ts) 直接从公开包加载单场 ZIP。demo-io 使用 cs2df 选择并读取流，core 按回合展开事实，Toolkit replay 接入 radar 采样，`replay/heatmap` 提供以有效敌方 HP 加权的伤害点。无需执行 pipeline 或加载 React 和研究资产。
+
+每份来源使用一个 Worker。宿主通过 `open` 转移 ArrayBuffer，收到元数据后用 `round` 选择回合，再用同一回合的绝对 tick 发起 `seek`。按请求 id 丢弃过期回复，切换来源时终止旧 Worker。默认仅在历史版本精确匹配时投影；缺少校准时保留世界坐标点，`seek` 报告不可用。显式开启 `allowReferenceMap` 后，宿主需标明参考地图。
 
 ## 工作台交付边界（2026-11）
 
@@ -112,16 +118,16 @@ Calibration-only 消费者优先使用 `@cs2dak/maps/calibration`；root 聚合�
 
 | 包 | 允许的依赖 |
 |---|---|
-| contract | Zod、`cs2-demo-format`（根入口和 /consumer，不含 `/parser` 与 JSZip） |
-| maps | 无 npm 依赖 |
+| contract | Zod、`cs2-demo-format`（根入口、`/consumer`、`/model`，不含 `/parser` 与 JSZip） |
+| maps | `@cs2-toolkit/game-data` |
 | map-assets | maps；Node 专用 loader 可用 Node builtins |
 | core | contract、`@cs2-toolkit/stats` |
 | rating | Zod、`@rivalhub/rival-rating` |
 | cohort | rating、Zod |
 | tactics | contract、core、maps、map-assets、Zod |
 | demo-io | contract、cs2-demo-format/parser、JSZip（parser 的 peer）；允许 Node builtins |
-| presentation | maps、Zod |
-| react | presentation、maps、lucide-react；React/React DOM peers |
+| presentation | maps、Zod、Toolkit game-data 与 replay |
+| react | presentation、maps、Toolkit game-data、radar、replay、lucide-react；React/React DOM peers |
 | analytics | contract、core、rating、cohort、tactics、maps、map-assets、`@cs2-toolkit/stats`、presentation、Zod |
 | pipeline | contract、core、rating、cohort、tactics、demo-io、maps、map-assets、analytics、presentation |
 | rivalhub-upload（private） | contract、core、demo-io、`@cs2-toolkit/stats`、Zod |
@@ -134,7 +140,7 @@ Core 使用 Stats 聚合单图回合；analytics 使用 Stats 合并冻结的跨
 
 maps/map-assets 专项 gate 检查两包入口、JSON 公开出口、loader 与卸载资产包后的算法隔离。Node/strict TS 和浏览器 bundle 检查各自覆盖不同边界，均不能替代正式 registry 发布后的消费验证或浏览器交互验收。
 
-`@cs2dak/contract` 直接依赖标准编译发布的 `cs2-demo-format`（`v6.1.0` 将 `jszip` 设为可选 peer，contract 可使用根入口和 /consumer，禁止 `/parser`）；`@cs2dak/rating` 直接依赖标准编译发布的 `@rivalhub/rival-rating`。DAK 不再执行上游 vendor 编译或生成 `dist/vendor` 产物。独立安装验证要求基础事实闭包（`contract`、`core`）不含 `jszip` 与 `@rivalhub/rival-rating`，UI 闭包（`presentation`、`react`）继续隔离全部格式与分析依赖。桌面构建通过 `scripts/distribution-notices.mjs` 保留完整 MIT 许可证原文并分别记录原生 `cs2df` 与 npm 包版本来源。
+`@cs2dak/contract` 直接依赖标准编译发布的 `cs2-demo-format`（当前 `v6.2.0`，`jszip` 为可选 peer，contract 可使用根入口和 /consumer，禁止 `/parser`）；`@cs2dak/rating` 直接依赖标准编译发布的 `@rivalhub/rival-rating`。DAK 不再执行上游 vendor 编译或生成 `dist/vendor` 产物。独立安装验证要求基础事实闭包（`contract`、`core`）不含 `jszip` 与 `@rivalhub/rival-rating`，UI 闭包（`presentation`、`react`）继续隔离全部格式与分析依赖。桌面构建通过 `scripts/distribution-notices.mjs` 保留完整 MIT 许可证原文并分别记录原生 `cs2df` 与 npm 包版本来源。
 
 编译入口变化需要冷启动先构建依赖闭包：`pnpm build:packages` 用于公共库准备，CI 在 typecheck/fast tests 前执行；desktop/web-patch/uploader 的独立 build 递归包含对应 app dependencies。typecheck 的 rootDir 与发布 build 均为 src，保持 dist 声明路径一致。开发 dev 入口先准备公共产物；修改共享源码后需重跑 build:packages。构建器直接用 Node 调用已安装 tsc，避免 Windows pnpm shim 启动差异。诊断/发布 provenance 语义保持原 owner。
 
@@ -146,6 +152,6 @@ maps/map-assets 专项 gate 检查两包入口、JSON 公开出口、loader 与�
 - 已有原始 DemoPackage：由宿主调用 `@cs2dak/pipeline.analyzeMatchWorkspace(input, options?)`。
 - 已有同场 package、AnalysisBundle 与 canonical facts：调用 `@cs2dak/analytics.buildMatchWorkspaceFromAnalysis(pkg, bundle, facts, options?)`；supplied facts 仍交 Core 校验。
 
-`workspace-0.3` 展示模型（`AnalysisBundle` 为 `cs2-demo-analysis-kit/2.0`）必填 `buyQuality`、`players[].roundSummary` 与 `reportHighlights`，`timeline[].clockSeconds` 在冻结或缺少回合时为 `null`，旧 JSON 需从原始 v3 ZIP 重建。领域结果由 analytics 预计算，presentation/report 只排版。工作台投影检查 hash/map/tickrate/team、canonical player-round facts 和 roster 的输入一致性；该检查不承担鉴权或通用篡改检测。
+`workspace-0.4` 展示模型（`AnalysisBundle` 为 `cs2-demo-analysis-kit/2.0`）必填 `buyQuality`、`players[].roundSummary` 与 `reportHighlights`，`timeline[].clockSeconds` 在冻结或缺少回合时为 `null`，旧 JSON 需从原始 v3 ZIP 重建。领域结果由 analytics 预计算，presentation/report 只排版。工作台投影检查 hash/map/tickrate/team、canonical player-round facts 和 roster 的输入一致性；该检查不承担鉴权或通用篡改检测。
 
 `DemoViewOptions` 由宿主注入 radarImageUrl/lowerRadarImageUrl，省略时为 null；Studio 图片路径属于 library 层。独立组件入口为 react/scoreboard、react/table、react/replay。ReplayViewer 的数据合同仅为 WorkspaceReplay/MapView；ScoreboardTableRow 是窄输入，rr/accountRR 可为 null。组件发出交互回调，宿主处理导航与持久化。analytics/pipeline 的 API 直接由各自包导出，presentation 不转发分析 API。实际用法见 [架构](architecture.md)。

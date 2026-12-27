@@ -187,6 +187,7 @@ export function resolveAnalysisCorpus(
   }
   return entries.filter(
     (entry) =>
+      !entry.analysisRestriction &&
       (!range ||
         (() => {
           const date = entryDate(entry);

@@ -8,7 +8,9 @@ export class FactsNotReadyError extends Error {
   }
 }
 export function assertCurrentFacts(entries: readonly StudioDemoEntry[]): void {
-  const ids = entries.filter((entry) => isAnalysisStale(entry.builtWith)).map((entry) => entry.id);
+  const ids = entries
+    .filter((entry) => entry.analysisRestriction || isAnalysisStale(entry.builtWith))
+    .map((entry) => entry.id);
   if (ids.length) throw new FactsNotReadyError(ids);
 }
 
@@ -27,6 +29,7 @@ export async function assertStoredFacts(
       return (
         !current ||
         !!current.pendingCommit ||
+        !!current.analysisRestriction ||
         (!allowStale && isAnalysisStale(current.builtWith)) ||
         current.sourceRevision !== entry.sourceRevision ||
         JSON.stringify(current.builtWith) !== JSON.stringify(entry.builtWith)

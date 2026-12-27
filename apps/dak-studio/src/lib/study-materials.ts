@@ -8,7 +8,7 @@ import { listTrainingFocus } from './training-focus';
 import { listPracticeLineups } from './practice-lineups';
 import { resolveSavedEvidence, type SavedEvidenceRef } from './saved-evidence';
 import type { StudioDemoEntry } from './demo-entry';
-import { matchIdForEntry } from './demo-entry';
+import { hasCurrentAnalysis, matchIdForEntry } from './demo-entry';
 import { FACTS_REVISION } from './analysis-manifest';
 
 export type MaterialSourceStatus =
@@ -50,6 +50,12 @@ function noteStatus(
     ) ?? 'unverified'
   );
 }
+function observationStatus(sources: Array<StudioDemoEntry | undefined>): MaterialSourceStatus {
+  if (sources.some((entry) => !entry)) return 'missing';
+  if (sources.some((entry) => entry?.analysisRestriction)) return 'conflict';
+  if (sources.some((entry) => entry && !hasCurrentAnalysis(entry))) return 'version-changed';
+  return 'unverified';
+}
 export async function listStudyMaterialsKind(
   kind: MaterialKind,
   entries: StudioDemoEntry[],
@@ -83,9 +89,7 @@ export async function listStudyMaterialsKind(
         sourceStatus:
           !n.observedTeamKey || !n.observedEntryIds.length
             ? 'no-evidence'
-            : n.observedEntryIds.some((id) => !entries.some((e) => e.id === id))
-              ? 'missing'
-              : 'unverified',
+            : observationStatus(n.observedEntryIds.map((id) => entries.find((e) => e.id === id))),
       }));
       return { rows: sortMaterials(rows), unreadable: result.unreadable };
     }
@@ -127,9 +131,9 @@ export async function listStudyMaterialsKind(
         updatedAt: n.updatedAt,
         sourceStatus: !n.evidence.length
           ? 'no-evidence'
-          : n.evidence.some((e) => !entries.some((entry) => matchIdForEntry(entry) === e.matchId))
-            ? 'missing'
-            : 'unverified',
+          : observationStatus(
+              n.evidence.map((e) => entries.find((entry) => matchIdForEntry(entry) === e.matchId)),
+            ),
       }));
       break;
     case 'practice-lineup':
@@ -142,13 +146,14 @@ export async function listStudyMaterialsKind(
         updatedAt: n.updatedAt,
         sourceStatus: !n.evidence
           ? 'no-evidence'
-          : !entries.some((e) => e.id === n.evidence?.entryId)
-            ? 'missing'
-            : !n.sourceFactsRevision
-              ? 'unverified'
-              : n.sourceFactsRevision !== FACTS_REVISION
+          : (() => {
+              const status = observationStatus([entries.find((e) => e.id === n.evidence?.entryId)]);
+              return status === 'unverified' &&
+                n.sourceFactsRevision &&
+                n.sourceFactsRevision !== FACTS_REVISION
                 ? 'version-changed'
-                : 'unverified',
+                : status;
+            })(),
       }));
       break;
   }
