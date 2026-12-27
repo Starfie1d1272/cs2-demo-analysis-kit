@@ -391,7 +391,7 @@ export const workspaceReplaySchema = z.object({
 });
 
 export const matchWorkspaceModelSchema = z.object({
-  version: z.literal('cs2-demo-analysis-kit/workspace-0.3'),
+  version: z.enum(['cs2-demo-analysis-kit/workspace-0.3', 'cs2-demo-analysis-kit/workspace-0.4']),
   sourceSchemaVersion: z.string().regex(/^cs2-demo-format\/3\.\d+$/),
   title: z.string(),
   subtitle: z.string(),

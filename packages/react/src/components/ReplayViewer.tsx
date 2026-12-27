@@ -35,6 +35,7 @@ import {
   replayFrameIndex,
   replayTickrate,
   selectActiveGroundDefusers,
+  tickToTimeMs,
 } from '@cs2-toolkit/replay';
 import { KillFeed } from './KillFeed';
 import { Panel } from './Panel';
@@ -246,6 +247,10 @@ export function ReplayViewer({
   // normalizeReplayViewState excludes empty rounds and clamps to the observed range.
   const dataFrameIndex = replayFrameIndex(round, currentTick)!;
   const replayClock = deriveReplayClock(round, currentTick, tickrate);
+  // C4 can change hands between observations. Use the same event-aware sampler as the radar.
+  const carrierId = sampler
+    ?.sample(tickToTimeMs(currentTick, round.startTick, tickrate), { showGrenades: false })
+    .players.find((player) => player.bombCarrier)?.sourcePlayerId;
   const currentPlayers = round.players.flatMap((player) => {
     const frame = player.frames[dataFrameIndex];
     return frame ? [{ player, frame }] : [];
@@ -365,7 +370,7 @@ export function ReplayViewer({
                     <span>{helmet == null ? '护甲' : helmet ? '全甲' : '半甲'}</span>
                   )}
                   {frame.hasDefuseKit && <span>kit</span>}
-                  {frame.hasBomb && <span>C4</span>}
+                  {(sampler ? carrierId === player.steamId64 : frame.hasBomb) && <span>C4</span>}
                   {frame.flashed && (
                     <span>
                       白

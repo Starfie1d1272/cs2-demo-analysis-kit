@@ -62,7 +62,7 @@ export function buildMatchWorkspaceFromAnalysis(
   }));
 
   return matchWorkspaceModelSchema.parse({
-    version: 'cs2-demo-analysis-kit/workspace-0.3',
+    version: 'cs2-demo-analysis-kit/workspace-0.4',
     sourceSchemaVersion: bundle.sourceSchemaVersion,
     title: view.title,
     subtitle: view.subtitle,

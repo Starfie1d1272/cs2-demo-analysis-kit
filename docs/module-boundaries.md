@@ -46,6 +46,12 @@ pipeline 编排上述单场 / 跨场执行链
 
 DAK Studio 拥有本地 I/O、存储查询、页面组合与产品领域状态和用户资料；共享事实、算法与可复用展示原语仍归各公共包。纯函数或纯展示本身不决定公共 API。
 
+## 独立回放消费
+
+[浏览器 Worker 示例](examples/replay.worker.ts) 直接从公开包加载单场 ZIP。demo-io 使用 cs2df 选择并读取流，core 按回合展开事实，Toolkit replay 接入 radar 采样，`replay/heatmap` 提供以有效敌方 HP 加权的伤害点。无需执行 pipeline 或加载 React 和研究资产。
+
+每份来源使用一个 Worker。宿主通过 `open` 转移 ArrayBuffer，收到元数据后用 `round` 选择回合，再用同一回合的绝对 tick 发起 `seek`。按请求 id 丢弃过期回复，切换来源时终止旧 Worker。默认仅在历史版本精确匹配时投影；缺少校准时保留世界坐标点，`seek` 报告不可用。显式开启 `allowReferenceMap` 后，宿主需标明参考地图。
+
 ## 工作台交付边界（2026-11）
 
 本轮是产品重组与已拆包后的边界收尾，不再造 SDK；[决策](decisions/2026-11-01-studio-workbench-delivery.md) 和 [#133](https://github.com/Starfie1d1272/cs2-demo-analysis-kit/issues/133) 是目标与实施顺序，未完成事项不是现状。
@@ -113,15 +119,15 @@ Calibration-only 消费者优先使用 `@cs2dak/maps/calibration`；root 聚合�
 | 包 | 允许的依赖 |
 |---|---|
 | contract | Zod、`cs2-demo-format`（根入口和 /consumer，不含 `/parser` 与 JSZip） |
-| maps | 无 npm 依赖 |
+| maps | `@cs2-toolkit/game-data` |
 | map-assets | maps；Node 专用 loader 可用 Node builtins |
 | core | contract、`@cs2-toolkit/stats` |
 | rating | Zod、`@rivalhub/rival-rating` |
 | cohort | rating、Zod |
 | tactics | contract、core、maps、map-assets、Zod |
 | demo-io | contract、cs2-demo-format/parser、JSZip（parser 的 peer）；允许 Node builtins |
-| presentation | maps、Zod |
-| react | presentation、maps、lucide-react；React/React DOM peers |
+| presentation | maps、Zod、Toolkit game-data 与 replay |
+| react | presentation、maps、Toolkit game-data、radar、replay、lucide-react；React/React DOM peers |
 | analytics | contract、core、rating、cohort、tactics、maps、map-assets、`@cs2-toolkit/stats`、presentation、Zod |
 | pipeline | contract、core、rating、cohort、tactics、demo-io、maps、map-assets、analytics、presentation |
 | rivalhub-upload（private） | contract、core、demo-io、`@cs2-toolkit/stats`、Zod |
@@ -146,6 +152,6 @@ maps/map-assets 专项 gate 检查两包入口、JSON 公开出口、loader 与�
 - 已有原始 DemoPackage：由宿主调用 `@cs2dak/pipeline.analyzeMatchWorkspace(input, options?)`。
 - 已有同场 package、AnalysisBundle 与 canonical facts：调用 `@cs2dak/analytics.buildMatchWorkspaceFromAnalysis(pkg, bundle, facts, options?)`；supplied facts 仍交 Core 校验。
 
-`workspace-0.3` 展示模型（`AnalysisBundle` 为 `cs2-demo-analysis-kit/2.0`）必填 `buyQuality`、`players[].roundSummary` 与 `reportHighlights`，`timeline[].clockSeconds` 在冻结或缺少回合时为 `null`，旧 JSON 需从原始 v3 ZIP 重建。领域结果由 analytics 预计算，presentation/report 只排版。工作台投影检查 hash/map/tickrate/team、canonical player-round facts 和 roster 的输入一致性；该检查不承担鉴权或通用篡改检测。
+`workspace-0.4` 展示模型（`AnalysisBundle` 为 `cs2-demo-analysis-kit/2.0`）必填 `buyQuality`、`players[].roundSummary` 与 `reportHighlights`，`timeline[].clockSeconds` 在冻结或缺少回合时为 `null`，旧 JSON 需从原始 v3 ZIP 重建。领域结果由 analytics 预计算，presentation/report 只排版。工作台投影检查 hash/map/tickrate/team、canonical player-round facts 和 roster 的输入一致性；该检查不承担鉴权或通用篡改检测。
 
 `DemoViewOptions` 由宿主注入 radarImageUrl/lowerRadarImageUrl，省略时为 null；Studio 图片路径属于 library 层。独立组件入口为 react/scoreboard、react/table、react/replay。ReplayViewer 的数据合同仅为 WorkspaceReplay/MapView；ScoreboardTableRow 是窄输入，rr/accountRR 可为 null。组件发出交互回调，宿主处理导航与持久化。analytics/pipeline 的 API 直接由各自包导出，presentation 不转发分析 API。实际用法见 [架构](architecture.md)。
