@@ -15,6 +15,30 @@ from cs2dak import rivalhub_uploader as uploader
 from cs2dak import updater
 
 
+def test_crypto_self_check_reports_to_stdout_when_available(monkeypatch, capsys):
+    monkeypatch.setattr(uploader.sys, "argv", ["uploader", "--self-check-crypto"])
+    uploader.main()
+    assert json.loads(capsys.readouterr().out) == {"ok": True, "algorithm": "Ed25519"}
+
+
+def test_crypto_self_check_handles_unavailable_stdout(monkeypatch, tmp_path):
+    from errno import EINVAL
+
+    argv = ["uploader", "--self-check-crypto"]
+    monkeypatch.setattr(uploader.sys, "argv", argv)
+    bad_stdout = Mock()
+    bad_stdout.write.side_effect = OSError(EINVAL, "Invalid argument")
+    monkeypatch.setattr(uploader.sys, "stdout", bad_stdout)
+    with pytest.raises(SystemExit) as exc:
+        uploader.main()
+    assert exc.value.code == 2
+
+    explicit_output = tmp_path / "crypto-result.json"
+    argv.append(str(explicit_output))
+    uploader.main()
+    assert json.loads(explicit_output.read_text("utf-8")) == {"ok": True, "algorithm": "Ed25519"}
+
+
 @pytest.fixture
 def api(tmp_path):
     bridge = uploader.UploaderApi(tmp_path)
