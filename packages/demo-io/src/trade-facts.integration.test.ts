@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { beforeAll, expect, it } from "vitest";
 import type { DemoPackage } from "@cs2dak/contract";
 import { loadDemoPackageFromZip } from "./loader.js";
-import { buildPlayerRoundPerformanceFacts, deriveKillTrades } from "@cs2dak/core";
+import { assertPlayerRoundPerformanceFacts, buildPlayerRoundPerformanceFacts, deriveKillTrades } from "@cs2dak/core";
 import { deriveRRSignals } from "@cs2dak/analytics";
 
 let base: DemoPackage;
@@ -52,6 +52,27 @@ it("uses an inclusive six-second window at the package tickrate", () => {
       expect(deriveKillTrades(pkg).tradeKills.has(trade)).toBe(extra === 0);
     }
   }
+});
+
+it("rejects cached trade facts when the same package changes tickrate", () => {
+  const pkg = structuredClone(base);
+  const setTickrate = (tickrate: number) => {
+    pkg.match.tickrate = tickrate;
+    pkg.manifest.tickrate = tickrate;
+  };
+  setTickrate(64);
+  const at64 = buildPlayerRoundPerformanceFacts(pkg);
+  const tradeTotal = (facts: typeof at64) => facts.playerRounds.reduce((n, row) => n + row.tradeKills, 0);
+  expect(tradeTotal(at64)).toBe(13);
+
+  setTickrate(128);
+  expect(() => assertPlayerRoundPerformanceFacts(pkg, at64)).toThrow(/source invariant/);
+  const at128 = buildPlayerRoundPerformanceFacts(pkg);
+  expect(tradeTotal(at128)).toBe(18);
+  expect(() => assertPlayerRoundPerformanceFacts(pkg, at128)).not.toThrow();
+
+  setTickrate(64);
+  expect(() => assertPlayerRoundPerformanceFacts(pkg, at64)).not.toThrow();
 });
 
 it("rejects cross-round, teamkill, suicide and world-death trade chains", () => {
