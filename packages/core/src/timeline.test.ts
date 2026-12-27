@@ -106,6 +106,14 @@ function createMinimalPackage(): DemoPackage {
 }
 
 describe('buildTimeline', () => {
+  it('rejects a result belonging to a later round instead of publishing an impossible timeline', () => {
+    const pkg = createMinimalPackage();
+    const first = pkg.rounds[0]!;
+    const startTick = first.endTick - 100;
+    pkg.rounds.push({ ...first, roundNumber: 2, startTick, freezeEndTick: startTick + 20, endTick: startTick + 500 });
+    expect(() => buildTimeline(pkg)).toThrow('rounds.result_after_next_start');
+  });
+
   it('emits sorted structured facts without display copy or countdown assumptions', () => {
     const facts = buildTimeline(createMinimalPackage());
 

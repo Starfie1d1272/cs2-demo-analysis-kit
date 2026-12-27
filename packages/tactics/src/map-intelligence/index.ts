@@ -24,7 +24,11 @@ import { buildRoundSpatialFrames } from './spatial.js';
 import { extractTeamShapeRoundFacts } from './team-shape.js';
 import { extractTeamAwpRoundFacts } from './team-awp-round.js';
 import { extractCtRotationRoundFacts } from './ct-rotation.js';
-import { buildPlayerRoundPerformanceFacts, type PlayerRoundPerformanceFacts } from '@cs2dak/core';
+import {
+  assertTrustedRoundResults,
+  buildPlayerRoundPerformanceFacts,
+  type PlayerRoundPerformanceFacts,
+} from '@cs2dak/core';
 
 export { MAP_INTELLIGENCE_FACT_VERSION } from '../models/map-intelligence.js';
 export { OPENING_RESPONSIBILITY_SECONDS } from './opening-window.js';
@@ -52,6 +56,7 @@ export function extractMatchMapIntelligenceFacts(
   pkg: DemoPackage,
   options: ExtractMatchMapIntelligenceFactsOptions,
 ): MatchMapIntelligenceFacts {
+  assertTrustedRoundResults(pkg);
   const performanceFacts = options.performanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
   return extractMapIntelligenceWithContexts(
     pkg,
@@ -135,6 +140,7 @@ export function extractMatchTacticalAndMapIntelligenceFacts(
   options: ExtractMatchMapIntelligenceFactsOptions,
 ): { tacticalRounds: TacticalRoundFact[]; mapIntelligence: MatchMapIntelligenceFacts } {
   const contexts = createReplayRoundContexts(pkg);
+  assertTrustedRoundResults(pkg);
   const performanceFacts = options.performanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
   return {
     tacticalRounds: extractTacticalRoundFactsWithContexts(pkg, options, contexts, performanceFacts),

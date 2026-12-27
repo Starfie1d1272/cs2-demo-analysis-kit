@@ -1,3 +1,4 @@
+import { assertTrustedRoundResults } from './round-integrity.js';
 import type { DemoPackage, EconomyType, PlayerRoundFact, Side, TeamKey } from '@cs2dak/contract';
 import { isUtilityWeapon, normalizeWeapon } from './utils.js';
 
@@ -472,6 +473,7 @@ export function buildPlayerRoundPerformanceFacts(pkg: DemoPackage): PlayerRoundP
   ) {
     throw new Error('Core performance source has duplicate player or round identity');
   }
+  assertTrustedRoundResults(pkg);
   const rows = new Map<string, MutablePlayerRound>();
   if (rounds.length === 0) return rememberCanonicalFacts(pkg, { playerRounds: [], manState: [] });
   for (const round of rounds) {

@@ -1,3 +1,4 @@
+import { assertTrustedRoundResults } from './round-integrity.js';
 import { selectRoundBombLifecycle } from '@cs2dak/contract';
 import type { DemoPackage, EconomyPoint, HeatmapPoint, TimelineFact } from '@cs2dak/contract';
 import { round } from './utils.js';
@@ -8,6 +9,7 @@ export type RoundBombLifecycle = NonNullable<ReturnType<typeof selectRoundBombLi
 export { selectRoundBombLifecycle };
 
 export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
+  assertTrustedRoundResults(pkg);
   const resolver = createResolverFromPackage(pkg);
   const roundsByNumber = new Map(pkg.rounds.map((row) => [row.roundNumber, row]));
   const tickrate =
@@ -95,6 +97,7 @@ export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
 }
 
 export function buildEconomy(pkg: DemoPackage): EconomyPoint[] {
+  assertTrustedRoundResults(pkg);
   const resolver = createResolverFromPackage(pkg);
   return pkg.rounds.map((roundRow) => {
     const rows = pkg.playerEconomies.filter((row) => row.roundNumber === roundRow.roundNumber);

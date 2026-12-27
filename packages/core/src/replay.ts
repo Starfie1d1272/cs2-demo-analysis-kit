@@ -6,6 +6,7 @@ import {
   type ReplaySource,
   type Vec3,
 } from '@cs2dak/contract';
+import { roundResultIssues } from './round-integrity.js';
 import { deriveKillTrades } from './performance-facts.js';
 import { adaptPlayerRoundIndex } from './resolve.js';
 
@@ -49,6 +50,7 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
   )
     throw new Error('Duplicate roundNumber in replay source');
   const { tradeKills } = deriveKillTrades(pkg);
+  const integrityIssues = roundResultIssues(pkg);
 
   return {
     sourceId,
@@ -56,6 +58,7 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
     tickrate,
     sampleRate: replay.meta.sampleRate,
     roundNumbers,
+    integrityIssues,
     round(roundNumber: number) {
       const grid = model.replayRound(roundNumber);
       const row = model.round(roundNumber);
@@ -68,9 +71,9 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
         throw new RangeError(`Replay grid crosses round ${roundNumber} boundary`);
       if (new Set(grid.players.map((p) => p.playerIndex)).size !== grid.players.length)
         throw new RangeError(`Duplicate playerIndex in replay round ${roundNumber}`);
-      const officialEndTick = row.endTick;
+      const officialEndTick = integrityIssues.length ? undefined : row.endTick;
       // Keep Studio's half-open boundary. Non-final rounds include the post-result tail.
-      const stop = targetEndTick ?? officialEndTick;
+      const stop = targetEndTick ?? officialEndTick ?? lastSample + 1;
       const bombEvents = [...model.roundEvents(roundNumber, 'bombs')].sort(
         (a, b) => a.tick - b.tick,
       );

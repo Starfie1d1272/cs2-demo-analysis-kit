@@ -1,6 +1,6 @@
 import type { DemoPackage, Side } from '@cs2dak/contract';
 import { FLAG_ALIVE } from '@cs2dak/contract';
-import { createResolverFromPackage } from '@cs2dak/core';
+import { createResolverFromPackage, assertTrustedRoundResults } from '@cs2dak/core';
 
 export interface OpeningPatternInput {
   matchId: string;
@@ -92,6 +92,7 @@ export function buildOpeningPatternClusters(
   const clusters = new Map<string, OpeningPatternCluster>();
 
   for (const { matchId, pkg } of demos) {
+    assertTrustedRoundResults(pkg);
     const tickrate = pkg.match.tickrate || 64;
     for (const round of pkg.rounds) {
       const sampleTick = round.freezeEndTick + windowSeconds * tickrate;

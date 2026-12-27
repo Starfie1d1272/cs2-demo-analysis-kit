@@ -53,3 +53,9 @@ export { buildPlayerWeaponHighlights } from './weapon-highlights.js';
 export { round, clamp, getOrInit, normalizeWeapon, killWeaponName } from './utils.js';
 
 export { fieldAvailability, fieldConfidence } from './qa.js';
+
+export {
+  roundResultIssues,
+  assertTrustedRoundResults,
+  UntrustedRoundResultsError,
+} from './round-integrity.js';

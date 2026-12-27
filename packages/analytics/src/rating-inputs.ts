@@ -3,6 +3,7 @@ import type { DemoPackage } from '@cs2dak/contract';
 import type { RRSignals, RRIndicators } from '@cs2dak/rating';
 import {
   aggregatePlayerRoundPerformanceFacts,
+  assertTrustedRoundResults,
   emptyPlayerPerformanceAggregate,
   round,
   getOrInit,
@@ -41,6 +42,7 @@ export function deriveRRSignals(
   facts: PlayerRoundPerformanceFacts,
   spatial: RatingSpatialContext,
 ): RRSignals[] {
+  assertTrustedRoundResults(pkg);
   const summaries = aggregatePlayerRoundPerformanceFacts(facts);
   const killsByBuyDelta = buildKillsByBuyDelta(pkg, facts.manState);
   const killsByManState = buildKillsByManState(facts.manState);
@@ -248,6 +250,7 @@ export function deriveRRIndicators(
   pkg: DemoPackage,
   performanceFacts: PlayerRoundPerformanceFacts,
 ): RRIndicators[] {
+  assertTrustedRoundResults(pkg);
   const summaries = aggregatePlayerRoundPerformanceFacts(performanceFacts);
 
   return pkg.players.map((player, playerIndex) => {
