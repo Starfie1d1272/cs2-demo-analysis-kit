@@ -191,7 +191,7 @@ wheels = [
 
 [[package]]
 name = "cs2dak"
-version = "0.8.14"
+version = "0.9.0"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
