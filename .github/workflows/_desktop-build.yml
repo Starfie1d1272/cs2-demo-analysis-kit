@@ -180,6 +180,7 @@ jobs:
           UV_FROZEN: 'true'
         run: |
           node scripts/sync-version.mjs 0.8.15
+          pnpm install --frozen-lockfile
           MSYS2_ENV_CONV_EXCL=STUDIO_UPDATE_PUBLIC_KEY PACKAGE_RELEASE_TAG= PACKAGE_CANDIDATE_TAG= bash scripts/package.sh
 
       - name: Verify signed Windows automatic update over loopback HTTPS
