@@ -38,6 +38,8 @@ jobs:
       PACKAGE_SKIP_VERSION_SYNC: '1'
       UV_MANAGED_PYTHON: 'true'
       STUDIO_UPDATE_PUBLIC_KEY: ${{ vars.STUDIO_UPDATE_PUBLIC_KEY }}
+      # Windows Bash must preserve raw base64 (a key can start with "/").
+      MSYS2_ENV_CONV_EXCL: STUDIO_UPDATE_PUBLIC_KEY
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
