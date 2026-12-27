@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from cs2dak import studio
+from cs2dak import studio, studio_update
 from cs2dak.studio_update import studio_install_info
 from cs2dak.update_verify import (
     UpdateVerificationError,
@@ -19,21 +19,23 @@ from cs2dak.updater import sha256_file
 
 
 def studio_manifest(install: Path) -> bytes:
-    return json.dumps({
-        "schemaVersion": "cs2-demo-analysis-kit/update-2",
-        "channel": "stable",
-        "version": "0.8.15",
-        "assets": {
-            "windows": {"name": "legacy.zip"},
-            "windowsInstaller": {
-                "platform": "windows-x64",
-                "name": install.name,
-                "size": install.stat().st_size,
-                "sha256": sha256_file(install),
-                "urls": [f"https://dakupdate.starfie1d.top/releases/v0.8.15/{install.name}"],
+    return json.dumps(
+        {
+            "schemaVersion": "cs2-demo-analysis-kit/update-2",
+            "channel": "stable",
+            "version": "0.8.15",
+            "assets": {
+                "windows": {"name": "legacy.zip"},
+                "windowsInstaller": {
+                    "platform": "windows-x64",
+                    "name": install.name,
+                    "size": install.stat().st_size,
+                    "sha256": sha256_file(install),
+                    "urls": [f"https://dakupdate.starfie1d.top/releases/v0.8.15/{install.name}"],
+                },
             },
-        },
-    }).encode()
+        }
+    ).encode()
 
 
 def test_studio_manifest_rejects_wrong_product_platform_and_version(tmp_path):
@@ -115,3 +117,19 @@ def test_development_always_outside_managed_update(tmp_path):
     assert not studio_install_info(tmp_path).managed
     assert not hasattr(studio.StudioApi, "update_apply")
     assert not hasattr(studio.StudioApi, "update_start")
+
+
+def test_managed_storage_override_cannot_alias_program_directory(tmp_path, monkeypatch):
+    install = tmp_path / "program"
+    install.mkdir()
+    monkeypatch.setattr(studio_update.sys, "platform", "win32")
+    monkeypatch.setattr(studio_update.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(
+        studio_update,
+        "studio_install_info",
+        lambda *a, **k: ManagedInstallInfo(True, "test", install),
+    )
+    safe = tmp_path / "legacy" / "userdata"
+    assert studio_update.managed_userdata(safe, override=safe) == safe.resolve()
+    with pytest.raises(ValueError, match="不能相互包含"):
+        studio_update.managed_userdata(safe, override=install / "_internal" / "userdata")

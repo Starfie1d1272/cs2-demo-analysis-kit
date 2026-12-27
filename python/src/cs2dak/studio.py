@@ -151,6 +151,7 @@ def _studio_userdata() -> Path:
         path = Path(configured).expanduser()
         if not path.is_absolute():
             raise ValueError("DAK_STUDIO_DATA_DIR must be an absolute directory")
+        path = managed_userdata(_appdata_userdata(), override=path) or path
         path.mkdir(parents=True, exist_ok=True)
         return path
     if sys.platform == "win32" and getattr(sys, "frozen", False):

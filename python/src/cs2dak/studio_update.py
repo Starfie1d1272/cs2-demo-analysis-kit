@@ -35,7 +35,7 @@ def studio_install_info(userdata: Path, *, channel: str | None = None):
     )
 
 
-def managed_userdata(default: Path) -> Path | None:
+def managed_userdata(default: Path, *, override: Path | None = None) -> Path | None:
     """Resolve only the matching Studio Inno registration, including a chosen legacy path."""
     if sys.platform != "win32" or not getattr(sys, "frozen", False):
         return None
@@ -45,23 +45,29 @@ def managed_userdata(default: Path) -> Path | None:
     if not info.managed or info.install_dir is None:
         return None
 
-    import winreg
+    if override is not None:
+        selected = override.resolve()
+    else:
+        import winreg
 
-    try:
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER,
-            STUDIO_STORAGE_KEY,
-            0,
-            winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
-        ) as key:
-            raw = winreg.QueryValueEx(key, "UserdataPath")[0]
-    except FileNotFoundError:
-        return default
-    if not isinstance(raw, str) or not Path(raw).is_absolute():
-        raise ValueError("DAK Studio 安装的资料库路径无效，请保留原资料并修复安装")
-    selected = Path(raw).resolve()
-    if not selected.is_dir():
-        raise ValueError("已选择的 DAK Studio 资料库不可用；请恢复原位置或修复安装")
+        try:
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                STUDIO_STORAGE_KEY,
+                0,
+                winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+            ) as key:
+                raw = winreg.QueryValueEx(key, "UserdataPath")[0]
+        except FileNotFoundError:
+            raw = None
+        if raw is None:
+            selected = default.resolve()
+        else:
+            if not isinstance(raw, str) or not Path(raw).is_absolute():
+                raise ValueError("DAK Studio 安装的资料库路径无效，请保留原资料并修复安装")
+            selected = Path(raw).resolve()
+            if not selected.is_dir():
+                raise ValueError("已选择的 DAK Studio 资料库不可用；请恢复原位置或修复安装")
     install_dir = info.install_dir.resolve()
     if (
         selected == install_dir
