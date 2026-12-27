@@ -41,6 +41,12 @@ function Setup($exe, $directory, $logName, $expected, [string[]]$extra = @()) {
         throw "Expected guard did not block the installer: $log"
     }
 }
+$fresh = Join-Path $root '全新安装'
+Setup $Installer $fresh 'fresh-default.log' $true
+if (Test-Path $storageKey) { throw 'Fresh install should use the default library' }
+$freshUninstaller = (Get-ChildItem "$fresh/unins*.exe" -File).FullName
+$freshExit = Start-Process $freshUninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+if ($freshExit.ExitCode -ne 0 -or (Test-Path $key)) { throw 'Fresh test installation did not uninstall' }
 Setup $Installer $old 'old-runtime-rejected.log' $false
 Setup $Installer $target 'custom-first.log' $true @("/DAK_DATA_DIR=`"$library`"")
 if ((Get-ItemPropertyValue $storageKey UserdataPath) -ne $library) { throw 'Explicit prior library was not retained' }
