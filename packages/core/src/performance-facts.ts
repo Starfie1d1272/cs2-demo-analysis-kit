@@ -298,19 +298,6 @@ function isEnemyPlayerKill(
   return isPlayerKill(kill, killer) && killer.teamKey !== victim.teamKey;
 }
 
-function roundAt(
-  pkg: DemoPackage,
-  roundNumber: number,
-  context: string,
-): DemoPackage['rounds'][number] {
-  const round = pkg.rounds.find((row) => row.roundNumber === roundNumber);
-  if (!round)
-    throw new Error(
-      `Core performance fact ${context} references unknown roundNumber=${roundNumber}`,
-    );
-  return round;
-}
-
 function emptyUtility(): PlayerRoundPerformanceUtilityFact {
   return {
     flashesThrown: 0,
@@ -334,14 +321,10 @@ function emptyObjective(): PlayerRoundPerformanceObjectiveFact {
 }
 
 function emptyRoundFact(
-  pkg: DemoPackage,
   round: DemoPackage['rounds'][number],
   player: DemoPackage['players'][number],
-  playerIndex: number,
+  economy: DemoPackage['playerEconomies'][number] | undefined,
 ): MutablePlayerRound {
-  const economy = (pkg.playerEconomies ?? []).find(
-    (row) => row.roundNumber === round.roundNumber && row.playerIndex === playerIndex,
-  );
   const side = player.teamKey === 'teamA' ? round.teamASide : round.teamBSide;
   return {
     roundNumber: round.roundNumber,
@@ -472,12 +455,16 @@ export function buildPlayerRoundPerformanceFacts(pkg: DemoPackage): PlayerRoundP
   }
   const rows = new Map<string, MutablePlayerRound>();
   if (rounds.length === 0) return rememberCanonicalFacts(pkg, { playerRounds: [], manState: [] });
+  const economyByRoundPlayer = new Map<string, DemoPackage['playerEconomies'][number]>();
+  for (const economy of pkg.playerEconomies ?? []) {
+    const key = keyFor(economy.roundNumber, economy.playerIndex);
+    // Preserve the previous first-row precedence if an input repeats an economy row.
+    if (!economyByRoundPlayer.has(key)) economyByRoundPlayer.set(key, economy);
+  }
   for (const round of rounds) {
     for (const [playerIndex, player] of players.entries()) {
-      rows.set(
-        keyFor(round.roundNumber, playerIndex),
-        emptyRoundFact(pkg, round, player, playerIndex),
-      );
+      const key = keyFor(round.roundNumber, playerIndex);
+      rows.set(key, emptyRoundFact(round, player, economyByRoundPlayer.get(key)));
     }
   }
 
@@ -487,7 +474,10 @@ export function buildPlayerRoundPerformanceFacts(pkg: DemoPackage): PlayerRoundP
     context: string,
   ): MutablePlayerRound => {
     playerAt(pkg, playerIndex, context);
-    roundAt(pkg, roundNumber, context);
+    if (!roundsByNumber.has(roundNumber))
+      throw new Error(
+        `Core performance fact ${context} references unknown roundNumber=${roundNumber}`,
+      );
     const row = rows.get(keyFor(roundNumber, playerIndex));
     if (!row) throw new Error(`Core performance fact ${context} has no player-round row`);
     return row;

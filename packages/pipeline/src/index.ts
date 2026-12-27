@@ -51,6 +51,13 @@ export function analyzeDemoPackage(
   const pkg = normalizeDemoPackage(input);
   const performanceFacts = suppliedPerformanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
   if (suppliedPerformanceFacts) assertPlayerRoundPerformanceFacts(pkg, performanceFacts);
+  return analyzeNormalizedDemoPackage(pkg, performanceFacts);
+}
+
+function analyzeNormalizedDemoPackage(
+  pkg: DemoPackage,
+  performanceFacts: PlayerRoundPerformanceFacts,
+): AnalysisBundle {
   const qa = buildQaReport(pkg);
   const playerRoundFacts = toPlayerRoundFacts(performanceFacts);
   const indicators = deriveRRIndicators(pkg, performanceFacts);
@@ -104,7 +111,7 @@ export function analyzeMatchWorkspace(
 ): MatchWorkspaceModel {
   const pkg = normalizeDemoPackage(input);
   const facts = buildPlayerRoundPerformanceFacts(pkg);
-  const analysis = analyzeDemoPackage(pkg, facts);
+  const analysis = analyzeNormalizedDemoPackage(pkg, facts);
   return buildMatchWorkspaceFromAnalysis(pkg, analysis, facts, options);
 }
 
