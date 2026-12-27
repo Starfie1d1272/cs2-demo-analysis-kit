@@ -130,6 +130,11 @@ begin
   Result := True;
 end;
 
+function DefaultLibraryDir(): String;
+begin
+  Result := ExpandConstant('{userappdata}\DAK Studio\userdata');
+end;
+
 function ManagedApplicationDirectory(): String;
 begin
   if not RegQueryStringValue(HKCU64, '{#UninstallKey}', 'Inno Setup: App Path', Result) then
@@ -142,11 +147,14 @@ var
 begin
   if (ManagedApplicationDirectory() = '') and not UpdateMode then begin
     LibraryPage := CreateInputDirPage(wpSelectDir,
-      '保留原资料库', '首次安装请留空；从旧版迁移时选择旧版「数据管理」显示的资料库路径。',
+      '保留原资料库', '首次安装保留默认位置；从旧版迁移时选择旧版「数据管理」显示的资料库路径。',
       '先退出所有旧版 Studio。安装器不会移动、删除或覆盖原资料。',
       False, '');
-    LibraryPage.Add('原资料库路径（可选）：');
-    LibraryPage.Values[0] := ExplicitUserdata;
+    LibraryPage.Add('资料库路径：');
+    if ExplicitUserdata <> '' then
+      LibraryPage.Values[0] := ExplicitUserdata
+    else
+      LibraryPage.Values[0] := DefaultLibraryDir();
   end;
   LogButton := TNewButton.Create(WizardForm);
   LogButton.Parent := WizardForm;
@@ -243,13 +251,14 @@ begin
     end;
   end else if HasContents(Target) then
     Result := '所选目录不是本安装器管理的安装，且不为空。请选择新的空目录；旧 ZIP 请保留完整目录，勿直接覆盖。';
-  DataDir := ExpandConstant('{userappdata}\DAK Studio\userdata');
+  DataDir := DefaultLibraryDir();
   if not RegQueryStringValue(HKCU64, 'Software\Starfie1d1272\DAK Studio', 'UserdataPath', DataDir) then
-    DataDir := ExpandConstant('{userappdata}\DAK Studio\userdata');
+    DataDir := DefaultLibraryDir();
   if Assigned(LibraryPage) and (Trim(LibraryPage.Values[0]) <> '') then begin
     DataDir := Trim(LibraryPage.Values[0]);
-    if (CompareText(DataDir, ExpandFileName(DataDir)) <> 0) or
-      not DirExists(DataDir) or not FileExists(AddBackslash(DataDir) + 'studio.sqlite') then
+    if (CompareText(NormalizedDir(DataDir), DefaultLibraryDir()) <> 0) and
+      ((CompareText(DataDir, ExpandFileName(DataDir)) <> 0) or
+       not DirExists(DataDir) or not FileExists(AddBackslash(DataDir) + 'studio.sqlite')) then
       Result := '资料库必须是现有的目录，且包含 studio.sqlite。请核对旧版「数据管理」显示的路径。';
   end;
   if IsSameOrChild(Target, DataDir) or IsSameOrChild(DataDir, Target)
@@ -316,7 +325,8 @@ begin
   case CurStep of
     ssInstall: LogInstallStage('install.files');
     ssPostInstall: begin
-      if Assigned(LibraryPage) and (Trim(LibraryPage.Values[0]) <> '') then begin
+      if Assigned(LibraryPage) and
+        (CompareText(NormalizedDir(Trim(LibraryPage.Values[0])), DefaultLibraryDir()) <> 0) then begin
         if not RegWriteStringValue(HKCU64, 'Software\Starfie1d1272\DAK Studio',
           'UserdataPath', NormalizedDir(Trim(LibraryPage.Values[0]))) then
           RaiseException('未能保存旧资料库路径；原资料保留，请修复安装。');
