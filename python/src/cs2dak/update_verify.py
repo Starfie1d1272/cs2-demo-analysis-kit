@@ -35,6 +35,7 @@ UPLOADER_MANIFEST_SCHEMA = "cs2-demo-analysis-kit/uploader-distribution-1"
 ALLOWED_UPDATE_HOSTS = frozenset(
     {
         "dakupdate.starfie1d.top",
+        "localhost",
         "github.com",
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",

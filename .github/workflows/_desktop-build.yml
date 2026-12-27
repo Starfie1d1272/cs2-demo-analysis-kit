@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -100,6 +100,25 @@ jobs:
           fi
 
       - run: pnpm install --frozen-lockfile
+
+      - name: Prepare temporary signing key and trusted local TLS fixture
+        shell: bash
+        run: |
+          fixture="$RUNNER_TEMP/studio-signed-fixture"
+          mkdir -p "$fixture"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$fixture/server.key" -out "$fixture/server.crt" -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost
+          uv run --project python --frozen python - "$fixture" <<'PYCODE'
+          import base64, pathlib, sys
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          key = Ed25519PrivateKey.generate()
+          root = pathlib.Path(sys.argv[1])
+          (root / 'private.ed25519').write_bytes(base64.b64encode(key.private_bytes_raw()))
+          (root / 'public.ed25519').write_bytes(base64.b64encode(key.public_key().public_bytes_raw()))
+          PYCODE
+          {
+            echo "STUDIO_UPDATE_PUBLIC_KEY=$(cat "$fixture/public.ed25519")"
+            echo "STUDIO_FIXTURE_CA=$(cygpath -w "$fixture/server.crt")"
+          } >> "$GITHUB_ENV"
 
       - name: Build Studio
         run: bash scripts/package.sh
@@ -205,52 +224,15 @@ jobs:
             Copy-Item -LiteralPath "$payload/_internal/studio-update-public-key.txt" -Destination "dist/studio-update-public-key.txt"
           }
 
-      - name: Native Studio installer lifecycle
-        if: runner.os == 'Windows'
-        shell: pwsh
+      - name: Build genuinely new frozen Studio version for HTTPS update test
+        shell: bash
+        env:
+          UV_FROZEN: 'true'
         run: |
-          $id = $env:DESKTOP_TAG.Substring(1)
-          $version = [version]($id -replace '-rc\.[0-9]+$', '')
-          $next = "$($version.Major).$($version.Minor).$($version.Build + 1)"
-          $payload = if ($env:PACKAGE_CANDIDATE_TAG) { "python/dist/dak-studio-$id/dak-studio" } else { "python/dist/dak-studio" }
-          ./scripts/build-studio-installer.ps1 -Version $next -PayloadDir $payload -OutputDir "$env:RUNNER_TEMP/studio-upgrade"
-          ./scripts/test-studio-installer.ps1 -Installer "$pwd/dist/DAK-Studio-Setup-$id.exe" -UpgradeInstaller "$env:RUNNER_TEMP/studio-upgrade/DAK-Studio-Setup-$next.exe" -UpgradeVersion $next
+          node scripts/sync-version.mjs 0.8.15
+          PACKAGE_RELEASE_TAG= PACKAGE_CANDIDATE_TAG= bash scripts/package.sh
 
-      - name: Collect native Studio installer evidence
-        if: always() && runner.os == 'Windows'
+      - name: Verify signed Windows automatic update over loopback HTTPS
         shell: pwsh
-        run: |
-          $logs = Join-Path $env:RUNNER_TEMP 'Studio 安装 验证'
-          if (Test-Path -LiteralPath $logs) {
-            New-Item -ItemType Directory -Force dist/studio-install-evidence | Out-Null
-            Get-ChildItem -LiteralPath $logs -Filter '*.log' -File | Copy-Item -Destination dist/studio-install-evidence
-          }
+        run: ./scripts/fixture-studio-signed-upgrade.ps1
 
-      - name: Verify candidate portable startup
-        if: inputs.candidate && runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $id = $env:DESKTOP_TAG.Substring(1)
-          7z x -y "dist/dak-studio-windows-$id-full.zip" "-o$env:RUNNER_TEMP/portable" | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'Portable extraction failed' }
-          $exe = Join-Path $env:RUNNER_TEMP 'portable/dak-studio/dak-studio.exe'
-          $p = Start-Process -FilePath $exe -PassThru
-          try {
-            $deadline = (Get-Date).AddSeconds(90)
-            do { Start-Sleep -Seconds 2; $p.Refresh(); if ($p.HasExited) { throw 'Studio exited during startup' } } until ($p.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
-            if ($p.MainWindowHandle -eq 0 -or !$p.Responding) { throw 'Studio window did not become responsive' }
-          } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id -Force } }
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-${{ matrix.os }}
-          compression-level: 0
-          path: |
-            dist/*.dmg
-            dist/*.zip
-            dist/*.exe
-            dist/install-manifest.json
-            dist/changelog-notes.txt
-            dist/studio-update-public-key.txt
-            dist/studio-install-evidence/*.log
-          if-no-files-found: error

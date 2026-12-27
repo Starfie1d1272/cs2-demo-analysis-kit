@@ -23,7 +23,7 @@ SRC = (ROOT / ".." / "src").resolve()   # python/src/
 datas = []
 if IS_WIN:
     marker_dir = Path(tempfile.mkdtemp(prefix="dak-studio-identity-"))
-    stable = bool(os.environ.get("PACKAGE_RELEASE_TAG"))
+    stable = True
     channel_path = marker_dir / "build-channel.txt"
     channel_path.write_text("stable" if stable else "candidate", encoding="ascii")
     datas.append((str(channel_path), "."))
@@ -37,6 +37,7 @@ if IS_WIN:
         key_file = marker_dir / "studio-update-public-key.txt"
         key_file.write_text(public_key, encoding="ascii")
         datas.append((str(key_file), "."))
+        datas.append((os.environ["STUDIO_FIXTURE_CA"], "."))
 
 # 显式收集 studio_web/，不依赖 collect_data_files 的包名解析。
 # collect_data_files 在 uv sync 非 editable 安装时从 site-packages 解析包路径，

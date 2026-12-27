@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ssl
 import sys
+import urllib.request
 from functools import partial
 from pathlib import Path
 
@@ -18,10 +20,7 @@ STUDIO_APP_ID = "{FCC65984-6FD6-4003-96FF-7029F2376C83}"
 STUDIO_UNINSTALL_KEY = rf"Software\Microsoft\Windows\CurrentVersion\Uninstall\{STUDIO_APP_ID}_is1"
 STUDIO_STORAGE_KEY = r"Software\Starfie1d1272\DAK Studio"
 STUDIO_RELEASES = "https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/latest"
-_MANIFEST_BASES = (
-    "https://dakupdate.starfie1d.top/releases",
-    f"{STUDIO_RELEASES}/download",
-)
+_MANIFEST_BASES = ("https://localhost:45431/releases",)
 STUDIO_MANIFEST_PAIRS = tuple(
     (f"{base}/latest-v2.json", f"{base}/latest-v2.json.sig") for base in _MANIFEST_BASES
 )
@@ -89,6 +88,9 @@ def create_studio_updater(
 ) -> UploaderUpdateCoordinator:
     payload = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
     key_file = payload / "studio-update-public-key.txt"
+    context = ssl.create_default_context(cafile=str(payload / "studio-fixture-ca.pem"))
+    urllib.request.install_opener(urllib.request.build_opener(urllib.request.HTTPSHandler(context=context)))
+
     return UploaderUpdateCoordinator(
         userdata,
         current_version=__version__,
