@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:RUNNER_TEMP 'studio-signed-fixture'
 $releases = Join-Path $root 'releases'
-$target = Join-Path $root 'installed studio'
+$target = Join-Path $env:LOCALAPPDATA 'Programs/DAK Signed Fixture'
 $versionDir = Join-Path $releases 'v0.8.15'
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{FCC65984-6FD6-4003-96FF-7029F2376C83}_is1'
 if (Test-Path $key) { throw 'CI runner already has Studio' }
@@ -24,9 +24,14 @@ Remove-Item Env:STUDIO_FIXTURE_SECRET
 $python = (Resolve-Path python/.venv/Scripts/python.exe).Path
 $server = Start-Process $python -ArgumentList @('scripts/fixture-studio-https.py',('"{0}"' -f $root)) -PassThru
 try {
-    $startExe = "$pwd/dist/DAK-Studio-Setup-$($env:DESKTOP_TAG.Substring(1)).exe"
-    $initial = Start-Process $startExe -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/DIR="{0}"' -f $target)) -Wait -PassThru
-    if ($initial.ExitCode -ne 0) { throw "Install fixture n failed: $($initial.ExitCode)" }
+    $startExe = (Resolve-Path "./dist/DAK-Studio-Setup-$($env:DESKTOP_TAG.Substring(1)).exe").Path
+    $installLog = Join-Path $root 'fixture-initial-setup.log'
+    $arguments = @('/VERYSILENT','/SP-','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$target`"","/LOG=`"$installLog`"")
+    $initial = Start-Process -FilePath $startExe -ArgumentList $arguments -PassThru
+    if (!$initial.WaitForExit(120000) -or $initial.ExitCode -ne 0) {
+        if (Test-Path -LiteralPath $installLog) { Get-Content -LiteralPath $installLog -Tail 40 }
+        throw "Install fixture n failed: $($initial.ExitCode)"
+    }
     if ((Get-ItemPropertyValue $key DisplayVersion) -ne '0.8.14') { throw 'Initial installed version not n' }
     $original = "$env:APPDATA/DAK Studio/userdata"
     New-Item -ItemType Directory -Force "$original/demos" | Out-Null
