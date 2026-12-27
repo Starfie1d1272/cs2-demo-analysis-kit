@@ -17,6 +17,7 @@ function getPywebviewApi(): PywebviewApi | null {
 
 export async function checkForUpdateViaBridge(): Promise<{
   checked: boolean;
+  current?: boolean;
   update: UpdateInfo | null;
 }> {
   const api = getPywebviewApi();
@@ -24,7 +25,12 @@ export async function checkForUpdateViaBridge(): Promise<{
   const state = await api.startup_update_status?.();
   if (state) {
     if (state.status === "failed") throw new Error(state.message);
-    return { checked: true, update: null };
+    if (state.status === "unconfigured") throw new Error("当前安装包未配置自动更新");
+    return {
+      checked: true,
+      current: state.status === "up_to_date",
+      update: null,
+    };
   }
   try {
     const manifest = parseManifest(await api.check_update());
@@ -33,7 +39,10 @@ export async function checkForUpdateViaBridge(): Promise<{
     if (!semverLess(APP_VERSION, version)) return { checked: true, update: null };
     const platform = currentPlatform();
     const asset = platform ? assets[platform] : undefined;
-    return { checked: true, update: { latest: version, url: RELEASES_PAGE, notes, asset } };
+    return {
+      checked: true,
+      update: { latest: version, url: RELEASES_PAGE, notes, asset },
+    };
   } catch {
     return { checked: false, update: null };
   }
