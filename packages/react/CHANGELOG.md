@@ -1,5 +1,30 @@
 # @cs2dak/react
 
+## 4.0.0
+
+### Major Changes
+
+- 0faef2f: 新增按需读取的 ReplaySource、loadReplaySourceFromZip 与 createReplaySource。工作台输出升级到 workspace-0.4，仍可读取 0.3。消费者应处理回放字段的未知值（null），不能将其解释为已观测的空集合或否定值。旧工作台需从原始 ZIP 重建才能获取逐帧观测。
+
+  Studio 与 React 组件改用 Toolkit 共享回放和热图。HeatmapCanvas 的 onModeChange 回调还需处理 attacker 与 victim 模式。
+
+  官方 cs2df 6.2.0 修复历史跨回合结束通知，SDK 对未可信的回合结果提供 `roundResultIssues` 和 `UntrustedRoundResultsError`，不生成错误的分析结果；原始包及可用回放保留。
+
+### Patch Changes
+
+- 8c19333: Upgrade the Toolkit dependencies to the stable 1.0.0 releases, including verified December Steam build aliases. Statistics preserve the existing performance/1 wire and facts semantics.
+- a9f39db: 统一回放时钟、回合边界与 C4 生命周期语义（SPEC-004 / 004.6）：
+  - `@cs2dak/maps` 下沉单一 `STANDARD_ROUND_SECONDS` / `STANDARD_BOMB_SECONDS` / `formatClockSeconds` / `remainingRoundSeconds`，收敛 `lineups.ts`、`radar-field.ts`、`round-facts.ts` 与 `replay-clock.ts`。
+  - `@cs2dak/core` 新增 `selectRoundBombLifecycle(events, maxPlantTick?)` 供 `pipeline`、`analytics` 与 `tactics` 共用，并排除回合后下包污染战术 `plant`/`targetSite`；`buildTimeline` 改为输出单一 `type` 判别联合的 `TimelineFact[]`，移除中文文案与硬编码 115s/40s。
+  - `@cs2dak/presentation` 的 `deriveReplayClock` 区分 `cursor`（回放光标 `>=`）与 `event`（时间线/对枪 `>`，保留决胜同 tick 击杀时钟）两种模式；不再将 `cs2df` 兼作未知兜底的 `time_ran_out` 误标为 `observed`；缺 `officialEndTick` 的旧模型也通过 `defuseTick`/`explodeTick` 结束 C4 阶段；道具文案与 `effectTick` 对齐为「生效」。
+  - `AnalysisBundle.timeline[].clockSeconds` 在冻结或缺少回合时保持 `null`，`@cs2dak/analytics` 与 `@cs2dak/pipeline` 按 major 变更发布。
+- Updated dependencies [2a886cb]
+- Updated dependencies [0faef2f]
+- Updated dependencies [8c19333]
+- Updated dependencies [a9f39db]
+  - @cs2dak/presentation@6.0.0
+  - @cs2dak/maps@2.1.0
+
 ## 3.0.0
 
 ### Major Changes
