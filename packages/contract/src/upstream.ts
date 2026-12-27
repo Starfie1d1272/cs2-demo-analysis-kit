@@ -130,3 +130,10 @@ export {
   decodePosture,
   decodeProjectile,
 } from 'cs2-demo-format/consumer';
+
+// Expose the official ZIP-free model to DAK facts packages.
+export {
+  createDemoModel,
+  createPlayerRoundIndex,
+  selectRoundBombLifecycle,
+} from 'cs2-demo-format/model';

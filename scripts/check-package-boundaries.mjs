@@ -149,7 +149,8 @@ export function checkImport(
   if ((owner === 'contract' || owner === 'core') && dependency === 'cs2-demo-format') {
     assert.ok(
       specifier === 'cs2-demo-format' ||
-        (owner === 'contract' && specifier === 'cs2-demo-format/consumer'),
+        (owner === 'contract' &&
+          ['cs2-demo-format/consumer', 'cs2-demo-format/model'].includes(specifier)),
       `${file}: facts packages require ZIP-free cs2-demo-format entries, got ${specifier}`,
     );
   }

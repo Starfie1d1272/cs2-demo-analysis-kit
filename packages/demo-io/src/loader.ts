@@ -1,4 +1,11 @@
-import { DemoReadError, openDemoPackage, type ConsumerManifest } from 'cs2-demo-format/parser';
+import {
+  DemoReadError,
+  openDemoPackage,
+  type ConsumerManifest,
+  type DemoFileKey,
+  type DemoFiles,
+} from 'cs2-demo-format/parser';
+import type { DemoModel } from 'cs2-demo-format/model';
 import { jsonParseFailureCause } from './json-diagnostics.js';
 import { invalidPlayerReference, type DemoPackage, type ReplaySource } from '@cs2dak/contract';
 
@@ -51,18 +58,38 @@ export async function loadDemoManifestFromZip(
   return (await open(bytes)).manifest;
 }
 
+const replayFacts = [
+  'match',
+  'players',
+  'rounds',
+  'playerEconomies',
+  'kills',
+  'damages',
+  'bombs',
+  'grenades',
+] as const;
+const optionalReplay = ['shots', 'replay', 'weapons'] as const;
+const optionalFull = ['shots', 'replay', 'duels', 'weapons'] as const;
+
 export async function loadDemoPackageFromZip(
   bytes: ArrayBuffer | Uint8Array,
   options: DemoPackageLoadOptions = {},
 ): Promise<DemoPackage> {
   const reader = await open(bytes);
+  const model = await reader.readModel([
+    ...replayFacts,
+    'playerStats',
+    'blinds',
+    'clutches',
+    ...(options.profile === 'evidence' ? [] : optionalFull),
+  ]);
   const pkg: DemoPackage = {
-    ...(await readReplayFacts(reader)),
-    playerStats: await reader.read('playerStats'),
-    blinds: await reader.read('blinds'),
-    clutches: await reader.read('clutches'),
+    ...readReplayFacts(model),
+    playerStats: requireStream(model, 'playerStats'),
+    blinds: requireStream(model, 'blinds'),
+    clutches: requireStream(model, 'clutches'),
   };
-  await readOptional(reader, pkg, options, ['shots', 'replay', 'duels', 'weapons']);
+  readOptional(model, pkg, options, optionalFull);
   return pkg;
 }
 
@@ -71,34 +98,34 @@ export async function loadReplaySourceFromZip(
   bytes: ArrayBuffer | Uint8Array,
   options: Pick<DemoPackageLoadOptions, 'onDiagnostic'> = {},
 ): Promise<ReplaySource> {
-  const reader = await open(bytes);
-  const pkg = await readReplayFacts(reader);
-  await readOptional(reader, pkg, { onDiagnostic: options.onDiagnostic }, [
-    'shots',
-    'replay',
-    'weapons',
-  ]);
+  const model = await (await open(bytes)).readModel([...replayFacts, ...optionalReplay]);
+  const pkg = readReplayFacts(model);
+  readOptional(model, pkg, options, optionalReplay);
   return pkg;
 }
 
-type Reader = Awaited<ReturnType<typeof open>>;
+function requireStream<K extends DemoFileKey>(model: DemoModel, key: K): DemoFiles[K] {
+  const stream = model.stream(key);
+  if (stream.state === 'loaded') return stream.value;
+  throw stream.error ?? new DemoReadError(key, 'missing');
+}
 
-async function readReplayFacts(reader: Reader): Promise<ReplaySource> {
+function readReplayFacts(model: DemoModel): ReplaySource {
   return {
-    manifest: reader.manifest,
-    match: await reader.read('match'),
-    players: await reader.read('players'),
-    rounds: await reader.read('rounds'),
-    playerEconomies: await reader.read('playerEconomies'),
-    kills: await reader.read('kills'),
-    damages: await reader.read('damages'),
-    bombs: await reader.read('bombs'),
-    grenades: await reader.read('grenades'),
+    manifest: model.manifest,
+    match: requireStream(model, 'match'),
+    players: requireStream(model, 'players'),
+    rounds: requireStream(model, 'rounds'),
+    playerEconomies: requireStream(model, 'playerEconomies'),
+    kills: requireStream(model, 'kills'),
+    damages: requireStream(model, 'damages'),
+    bombs: requireStream(model, 'bombs'),
+    grenades: requireStream(model, 'grenades'),
   };
 }
 
-async function readOptional(
-  reader: Reader,
+function readOptional(
+  model: DemoModel,
   pkg: ReplaySource,
   options: DemoPackageLoadOptions,
   keys: readonly ('shots' | 'replay' | 'duels' | 'weapons')[],
@@ -127,34 +154,33 @@ async function readOptional(
         'skip',
         'Evidence profile intentionally skips this optional stream',
       );
-    } else if (reader.status(key) === 'missing') {
+      continue;
+    }
+    const stream = model.stream(key);
+    if (stream.state === 'loaded') {
+      if (invalidPlayerReference({ [key]: stream.value }, pkg.players.length))
+        emit('OPTIONAL_INPUT_INVALID', 'validate', 'Invalid player index');
+      else Object.assign(pkg, { [key]: stream.value });
+    } else if (stream.state === 'missing') {
       emit('OPTIONAL_INPUT_MISSING', 'read', 'Optional stream is absent');
     } else {
-      try {
-        const stream = { [key]: await reader.read(key) };
-        if (invalidPlayerReference(stream, pkg.players.length)) {
-          emit('OPTIONAL_INPUT_INVALID', 'validate', 'Invalid player index');
-          continue;
-        }
-        Object.assign(pkg, stream);
-      } catch (error) {
-        if (!(error instanceof DemoReadError)) throw error;
-        if (error.phase === 'read')
-          emit(
-            'OPTIONAL_INPUT_READ_FAILED',
-            'read',
-            'Optional stream could not be read',
-            error.cause,
-          );
-        else if (error.phase === 'parse')
-          emit(
-            'OPTIONAL_INPUT_INVALID',
-            'parse',
-            'Optional stream contains invalid JSON',
-            jsonParseFailureCause(error.cause),
-          );
-        else emit('OPTIONAL_INPUT_INVALID', 'validate', 'Optional stream failed validation');
-      }
+      const error = stream.error;
+      if (!(error instanceof DemoReadError)) throw error;
+      if (error.phase === 'read')
+        emit(
+          'OPTIONAL_INPUT_READ_FAILED',
+          'read',
+          'Optional stream could not be read',
+          error.cause,
+        );
+      else if (error.phase === 'parse')
+        emit(
+          'OPTIONAL_INPUT_INVALID',
+          'parse',
+          'Optional stream contains invalid JSON',
+          jsonParseFailureCause(error.cause),
+        );
+      else emit('OPTIONAL_INPUT_INVALID', 'validate', 'Optional stream failed validation');
     }
   }
 }

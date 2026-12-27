@@ -1,17 +1,12 @@
 import {
-  decodePosture,
-  decodeProjectile,
-  decodeReplayFlags,
-  decodeReplayTrack,
-  decodeShotTrack,
+  createDemoModel,
+  selectRoundBombLifecycle,
   type PackageBomb,
   type ReplaySource,
   type Vec3,
 } from '@cs2dak/contract';
 import { deriveKillTrades } from './performance-facts.js';
-import { createPlayerResolver } from './resolve.js';
-import { selectRoundBombLifecycle } from './timeline.js';
-import { groupBy } from './utils.js';
+import { adaptPlayerRoundIndex } from './resolve.js';
 
 // A filename is not a source identity. Hashless local imports may share a name
 // and roster. Keep their identities scoped to the input instance.
@@ -26,8 +21,6 @@ function defaultId(pkg: ReplaySource) {
   }
   return id;
 }
-
-const byRound = (row: { roundNumber: number }) => row.roundNumber;
 
 /**
  * Index a validated single-map source. No round is decoded until requested,
@@ -46,38 +39,29 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
   )
     throw new Error('Replay map or tickrate mismatch');
 
-  const roster = createPlayerResolver(pkg.players, pkg.rounds);
-  const rounds = new Map(pkg.rounds.map((row) => [row.roundNumber, row]));
-  const grids = new Map(replay.rounds.map((row) => [row.roundNumber, row]));
-  if (grids.size !== replay.rounds.length || rounds.size !== pkg.rounds.length)
+  const model = createDemoModel(pkg.manifest, pkg);
+  const roster = adaptPlayerRoundIndex(pkg.players, model);
+  const roundNumbers = replay.rounds.map((row) => row.roundNumber);
+  if (
+    new Set(roundNumbers).size !== roundNumbers.length ||
+    new Set(pkg.rounds.map((row) => row.roundNumber)).size !== pkg.rounds.length
+  )
     throw new Error('Duplicate roundNumber in replay source');
-  const sorted = [...pkg.rounds].sort((a, b) => a.startTick - b.startTick);
-  const nextStart = new Map(sorted.map((row, i) => [row.roundNumber, sorted.at(i + 1)?.startTick]));
-  const kills = groupBy(pkg.kills, byRound);
   const { tradeKills } = deriveKillTrades(pkg);
-  const damages = groupBy(pkg.damages, byRound);
-  const grenades = groupBy(pkg.grenades, byRound);
-  const bombs = groupBy(pkg.bombs, byRound);
-  const shotTracks = shots && groupBy(shots.tracks, byRound);
-  const spans = weapons && groupBy(weapons, byRound);
-  const economies = groupBy(pkg.playerEconomies, byRound);
-  // In 3.0 the high bits were reserved, even when the exporter version says 3.1.
-  const hasPosture =
-    pkg.manifest.schemaVersion === 'cs2-demo-format/3.1' ||
-    pkg.manifest.schemaVersion === 'cs2-demo-format/3.2';
 
   return {
     sourceId,
     mapName,
     tickrate,
     sampleRate: replay.meta.sampleRate,
-    roundNumbers: [...grids.keys()],
+    roundNumbers,
     round(roundNumber: number) {
-      const grid = grids.get(roundNumber);
-      const row = rounds.get(roundNumber);
-      if (!grid || !row) throw new RangeError(`Unknown replay round ${roundNumber}`);
+      const grid = model.replayRound(roundNumber);
+      const row = model.round(roundNumber);
+      const window = model.eventWindow(roundNumber);
+      if (!grid || !row || !window) throw new RangeError(`Unknown replay round ${roundNumber}`);
       const { startTick, tickStep, frameCount } = grid;
-      const targetEndTick = nextStart.get(roundNumber);
+      const targetEndTick = window.nextStartTick;
       const lastSample = startTick + Math.max(0, frameCount - 1) * tickStep;
       if (startTick < row.startTick || (targetEndTick != null && lastSample >= targetEndTick))
         throw new RangeError(`Replay grid crosses round ${roundNumber} boundary`);
@@ -86,13 +70,14 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
       const officialEndTick = row.endTick;
       // Keep Studio's half-open boundary. Non-final rounds include the post-result tail.
       const stop = targetEndTick ?? officialEndTick;
-      const bombEvents = [...(bombs.get(roundNumber) ?? [])].sort((a, b) => a.tick - b.tick);
+      const bombEvents = [...model.roundEvents(roundNumber, 'bombs')].sort(
+        (a, b) => a.tick - b.tick,
+      );
       const lifecycle = selectRoundBombLifecycle(bombEvents);
-      const loadouts = new Map(economies.get(roundNumber)?.map((e) => [e.playerIndex, e]));
       const players = grid.players.map((raw) => {
-        const track = decodeReplayTrack(raw, replay, pkg.players);
+        const track = model.replayTrack(roundNumber, raw.playerIndex)!;
         const { playerIndex, player } = track;
-        const economy = loadouts.get(playerIndex);
+        const economy = model.playerEconomy(roundNumber, playerIndex);
         return {
           playerIndex,
           steamId64: player.steamId64,
@@ -110,8 +95,7 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
               }
             : null,
           frames: track.flags.map((bits, i) => {
-            const flags = decodeReplayFlags(bits);
-            const observed = hasPosture && flags.alive;
+            const observation = model.replayObservation(bits);
             return {
               tick: startTick + i * tickStep,
               x: track.x[i],
@@ -127,16 +111,10 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
               grenades: track.grenades.at(i) ?? null,
               flashed: track.flash[i] > 0,
               flashRemainingSeconds: track.flash[i] / 10,
-              alive: flags.alive,
-              hasBomb: flags.hasBomb,
-              hasDefuseKit: flags.hasDefuseKit,
-              hasHelmet: observed ? flags.hasHelmet : null,
-              isScoped: observed ? flags.isScoped : null,
-              isWalking: observed ? flags.isWalking : null,
-              isAirborne: observed ? flags.isAirborne : null,
-              isDucking: observed ? flags.isDucking : null,
-              isInReload: observed ? flags.isInReload : null,
-              ammo: flags.alive ? (track.ammo?.[i] ?? null) : null,
+              ...observation,
+              hasBomb: observation.hasBomb ?? false,
+              hasDefuseKit: observation.hasDefuseKit ?? false,
+              ammo: observation.alive ? (track.ammo?.[i] ?? null) : null,
             };
           }),
         };
@@ -154,7 +132,7 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
         officialEndTick,
         targetEndTick,
         players,
-        kills: (kills.get(roundNumber) ?? []).map((kill, index) => {
+        kills: model.roundEvents(roundNumber, 'kills').map((kill, index) => {
           const killer = roster.byIndexOrNull(kill.killerIndex);
           const victim = roster.byIndex(kill.victimIndex);
           return {
@@ -180,20 +158,21 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
           };
         }),
         shots: shots
-          ? (shotTracks?.get(roundNumber) ?? []).flatMap((raw) => {
-              const track = decodeShotTrack(raw, shots, pkg.players);
+          ? model.shotTracks(roundNumber).flatMap((raw) => {
+              const track = model.shotTrack(roundNumber, raw.playerIndex)!;
               return track.tick
                 .map((tick, i) => ({
                   tick,
                   playerSteamId64: track.player.steamId64,
                   weapon: track.weapon[i],
                   ammo: track.ammo?.[i] ?? null,
-                  posture: decodePosture(track.flags?.[i]),
+                  posture: model.postureObservation(track.flags?.[i]),
                 }))
                 .filter((shot) => shot.tick > 0);
             })
           : null,
-        damages: (damages.get(roundNumber) ?? [])
+        damages: model
+          .roundEvents(roundNumber, 'damages')
           .filter((d) => d.healthDamage > 0)
           .map((d) => {
             const attacker = roster.byIndexOrNull(d.attackerIndex);
@@ -209,7 +188,7 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
               victimPosition: d.victimPosition,
             };
           }),
-        grenades: (grenades.get(roundNumber) ?? []).map((g) => ({
+        grenades: model.roundEvents(roundNumber, 'grenades').map((g) => ({
           grenade: g.grenade,
           grenadeId: g.grenadeId,
           throwerIndex: g.throwerIndex,
@@ -224,16 +203,11 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
           effectZ: g.effectPosition.z,
           firePoints: g.firePoints ?? null,
         })),
-        projectiles: grid.projectiles.map((raw) => {
-          const { grenade, throwerIndex, startTick, x, y, z } = decodeProjectile(
-            raw,
-            grid,
-            replay,
-            pkg.players,
-          );
+        projectiles: grid.projectiles.map((_, i) => {
+          const { grenade, throwerIndex, startTick, x, y, z } = model.projectile(roundNumber, i)!;
           return { grenade, throwerIndex, startTick, x, y, z };
         }),
-        groundWeapons: spans ? (spans.get(roundNumber) ?? []) : null,
+        groundWeapons: weapons ? model.weaponSpans(roundNumber) : null,
         bombEvents,
         bomb: lifecycle
           ? {

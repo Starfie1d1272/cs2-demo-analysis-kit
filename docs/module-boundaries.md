@@ -23,7 +23,7 @@ pipeline 编排上述单场 / 跨场执行链
 | `cs2-demo-format`        | 定义 v3 DemoPackage 数据合同，解析并校验 v3 ZIP                  | 原始 `.dem` 解析、分析、评分、展示          | Schema、类型、ZIP parser、validator |
 | `cs2df`                  | 将原始 `.dem` 确定性导出为合法 v3 DemoPackage                   | RR/PRISM、产品展示、业务持久化              | v3 ZIP、导出报告            |
 | Python CLI / GUI         | 提供 cs2df 的本地 GUI / DAK Studio 桥 / 打包壳                  | 维护独立 parser/exporter、分析或展示实现    | GUI、Studio bridge、桌面应用 |
-| `@cs2dak/contract`       | 定义原始输入与基础事实合同；从原版上游编译格式 schema/声明                 | 复制 `cs2-demo-format` schema、纯展示合同、实现分析逻辑 | Zod schema、TypeScript 类型 |
+| `@cs2dak/contract`       | 对接官方格式、无 ZIP 依赖的 model 与 DAK 基础事实合同                 | 复制 `cs2-demo-format` schema、纯展示合同、实现分析逻辑 | Zod schema、TypeScript 类型 |
 | `@cs2dak/demo-io` | ZIP 加载、流选择与输入诊断 | 事件归因、评分、UI | DemoPackage |
 | `@cs2dak/rating` | RR/PRISM DTO 与原版公式接线 | Demo 解析、事实提取、空间分析 | 评分结果 |
 | `@cs2dak/map-assets` | 地图数据与显式 Node/browser loader | 空间推导、评分、UI | nav/zone/route/grid/tri 输入 |
@@ -118,7 +118,7 @@ Calibration-only 消费者优先使用 `@cs2dak/maps/calibration`；root 聚合�
 
 | 包 | 允许的依赖 |
 |---|---|
-| contract | Zod、`cs2-demo-format`（根入口和 /consumer，不含 `/parser` 与 JSZip） |
+| contract | Zod、`cs2-demo-format`（根入口、`/consumer`、`/model`，不含 `/parser` 与 JSZip） |
 | maps | `@cs2-toolkit/game-data` |
 | map-assets | maps；Node 专用 loader 可用 Node builtins |
 | core | contract、`@cs2-toolkit/stats` |
