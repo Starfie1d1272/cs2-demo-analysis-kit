@@ -27,6 +27,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { resolveCs2dfBin } from './resolve-cs2df-bin.mjs';
 
 const execFile = promisify(execFileCb);
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -36,52 +37,6 @@ const EXPORT_WORKERS = 4;
 function fail(message) {
   console.error(message);
   process.exit(2);
-}
-
-function verifyCs2dfVersion(binPath) {
-  let ver = '';
-  try {
-    ver = execFileSync(binPath, ['--version'], { encoding: 'utf8' }).trim();
-  } catch (err) {
-    fail(`错误：无法执行 cs2df --version（${binPath}）：${err?.message ?? err}`);
-  }
-  if (!/(?:^|\s)5\.\d+/.test(ver)) {
-    fail(`错误：需要 cs2df 5.x 原生二进制，当前为：${ver || 'unknown'}（${binPath}）`);
-  }
-  return binPath;
-}
-
-function resolveCs2dfBin() {
-  const envBin = process.env.CS2DF_BIN?.trim();
-  if (envBin) {
-    if (existsSync(envBin)) return verifyCs2dfVersion(envBin);
-    try {
-      const resolved = execFileSync('which', [envBin], { encoding: 'utf8' }).trim();
-      if (resolved) return verifyCs2dfVersion(resolved);
-    } catch {
-      // handled below
-    }
-    fail(`错误：CS2DF_BIN 不可用：${envBin}`);
-  }
-  try {
-    const found = execFileSync('which', ['cs2df'], { encoding: 'utf8' }).trim();
-    if (found) return verifyCs2dfVersion(found);
-  } catch {
-    // fall through to download instructions
-  }
-  fail(
-    [
-      '错误：未找到原生 cs2df v6.1.0 二进制（已检查 CS2DF_BIN 与 PATH）。',
-      '请从 GitHub Releases 下载对应平台产物并加入 PATH 或设置 CS2DF_BIN：',
-      '  https://github.com/Starfie1d1272/cs2-demo-format/releases/tag/v6.1.0',
-      '  - macOS (Apple Silicon): cs2df-v6.1.0-aarch64-apple-darwin.tar.gz',
-      '  - Linux (x86_64):        cs2df-v6.1.0-x86_64-unknown-linux-gnu.tar.gz',
-      '  - Windows (x86_64):      cs2df-v6.1.0-x86_64-pc-windows-msvc.zip',
-      '示例：',
-      "  gh release download v6.1.0 -R Starfie1d1272/cs2-demo-format -p 'cs2df-v6.1.0-*.tar.gz'",
-      '  export CS2DF_BIN=/path/to/cs2df',
-    ].join('\n'),
-  );
 }
 
 const args = process.argv.slice(2);
@@ -94,7 +49,12 @@ const stageFilter = (() => {
 if (!specPath)
   fail('用法：node scripts/event-export.mjs <spec.json> [--stage <Name>] [--reexport]');
 
-const cs2dfBin = resolveCs2dfBin();
+let cs2dfBin;
+try {
+  cs2dfBin = resolveCs2dfBin();
+} catch (err) {
+  fail(err.message);
+}
 const spec = JSON.parse(readFileSync(resolve(specPath), 'utf8'));
 const exp = spec.export;
 if (!exp?.outRoot || !Array.isArray(exp.stages)) {

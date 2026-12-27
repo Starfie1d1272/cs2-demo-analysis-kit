@@ -1,4 +1,4 @@
-"""Native cs2df v5.x binary resolution and subprocess runner."""
+"""Native cs2df binary resolution and subprocess runner."""
 
 from __future__ import annotations
 
@@ -16,7 +16,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 _PROGRESS_RE = re.compile(r"^\s*\[\s*(\d+(?:\.\d+)?)%\]\s*(.+?)\s*$")
-_VERSION_5_RE = re.compile(r"(?:^|\s)5\.\d+")
+_POLICY = json.loads(Path(__file__).with_name("cs2df-native.json").read_text(encoding="utf-8"))
+_SUPPORTED_MAJORS = frozenset(_POLICY["supportedMajors"])
+_SUPPORTED_VERSIONS = " / ".join(f"{major}.x" for major in _POLICY["supportedMajors"])
+_VERSION_RE = re.compile(r"cs2df ([0-9]+)\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
 _VERIFIED_BINS: set[str] = set()
 _VERIFY_LOCK = threading.Lock()
 
@@ -41,7 +44,7 @@ def _bundled_candidates() -> list[Path]:
 
 
 def verify_cs2df_version(bin_path: str | Path) -> str:
-    """Verify the resolved cs2df binary reports version 5.x."""
+    """Verify the resolved cs2df binary reports a supported major version."""
     resolved = str(bin_path)
     with _VERIFY_LOCK:
         if resolved in _VERIFIED_BINS:
@@ -61,9 +64,11 @@ def verify_cs2df_version(bin_path: str | Path) -> str:
     except OSError as exc:
         raise RuntimeError(f"无法执行 cs2df --version（{resolved}）：{exc}") from exc
     output = (proc.stdout or proc.stderr or "").strip()
-    if proc.returncode != 0 or not _VERSION_5_RE.search(output):
+    version = _VERSION_RE.fullmatch(output)
+    if proc.returncode != 0 or version is None or int(version[1]) not in _SUPPORTED_MAJORS:
         raise RuntimeError(
-            f"需要 cs2df 5.x 原生二进制，当前为：{output or f'exit {proc.returncode}'}（{resolved}）"
+            f"需要 cs2df {_SUPPORTED_VERSIONS} 原生二进制，"
+            f"当前为：{output or f'exit {proc.returncode}'}（{resolved}）"
         )
     with _VERIFY_LOCK:
         _VERIFIED_BINS.add(resolved)
@@ -71,7 +76,7 @@ def verify_cs2df_version(bin_path: str | Path) -> str:
 
 
 def resolve_cs2df_bin() -> str:
-    """Resolve the native cs2df 5.x binary: CS2DF_BIN -> PyInstaller bundle -> PATH."""
+    """Resolve the native cs2df binary: CS2DF_BIN -> PyInstaller bundle -> PATH."""
     env_bin = os.environ.get("CS2DF_BIN", "").strip()
     if env_bin:
         candidate = Path(env_bin)
@@ -90,7 +95,9 @@ def resolve_cs2df_bin() -> str:
     if found:
         return verify_cs2df_version(found)
 
-    raise RuntimeError("未找到原生 cs2df 5.x 二进制（已检查 CS2DF_BIN、应用内置目录与 PATH）。")
+    raise RuntimeError(
+        f"未找到原生 cs2df {_SUPPORTED_VERSIONS} 二进制（已检查 CS2DF_BIN、应用内置目录与 PATH）。"
+    )
 
 
 def _read_match_meta(output_zip: Path) -> dict:
@@ -108,7 +115,7 @@ def export_dem_to_zip(
     timeout_seconds: float | None = 600.0,
     cancel_event: threading.Event | None = None,
 ) -> dict:
-    """Export one .dem file to output_zip using native cs2df 5.x and return match.json."""
+    """Export one .dem file to output_zip using native cs2df and return match.json."""
     bin_path = resolve_cs2df_bin()
     src = Path(dem_path)
     dst = Path(output_zip)
