@@ -158,55 +158,6 @@ jobs:
             mv "python/dist/dak-studio-$id.dmg" dist/
           fi
 
-      - name: Build Studio Windows distribution
-        if: runner.os == 'Windows'
-        run: |
-          id="${DESKTOP_TAG#v}"
-          version="${id%-rc.*}"
-          package_dir=python/dist
-          tris_dir="$HOME/.awpy/tris"
-          install_args=(--channel stable --asset-set cologne-major-2026-full)
-          if [[ -n "$PACKAGE_CANDIDATE_TAG" ]]; then
-            package_dir="python/dist/dak-studio-$id"
-            tris_dir=dist/tris
-            install_args=(--channel beta --candidate-tag "$DESKTOP_TAG")
-          fi
-
-          runtime="dak-studio-windows-$id.zip"
-          mkdir -p dist/events
-          test -s "$package_dir/dak-studio/dak-studio.exe"
-          (cd "$package_dir" && 7z a -mx=9 "$runtime" dak-studio)
-          mv "$package_dir/$runtime" dist/
-          uv run --project python python scripts/check-desktop-notices.py "dist/$runtime" studio
-
-          curl -fsSL --retry 5 --retry-all-errors https://dakupdate.starfie1d.top/tris/manifest.json -o dist/tris-manifest.json
-          node -e 'const { maps } = require("./dist/tris-manifest.json"); if (!maps || !Object.keys(maps).length) throw new Error("published tris manifest is empty");'
-          for slug in iem-cologne-major-2026-stage3 iem-cologne-major-2026-playoff; do
-            mkdir -p "dist/events/$slug"
-            curl -fsSL --retry 5 --retry-all-errors "https://dakupdate.starfie1d.top/events/$slug/$slug.zip" -o "dist/events/$slug/$slug.zip"
-          done
-          node scripts/gen-install-manifest.mjs --version "$version" --runtime-zip "dist/$runtime" \
-            --event-packages dist/events --tris-manifest dist/tris-manifest.json --out dist/install-manifest.json \
-            "${install_args[@]}"
-
-          if [[ -n "$PACKAGE_CANDIDATE_TAG" ]]; then
-            mkdir -p "$tris_dir"
-            uv run --project python python - <<'PY'
-          import hashlib, json, pathlib, subprocess
-
-          manifest = json.loads(pathlib.Path('dist/install-manifest.json').read_text())
-          for entry in manifest['requiredTris'].values():
-              dest = pathlib.Path('dist/tris', entry['name'])
-              subprocess.run(['curl', '-fsSL', '--retry', '5', '--retry-all-errors', entry['urls'][0], '-o', str(dest)], check=True)
-              data = dest.read_bytes()
-              if len(data) != entry['size'] or hashlib.sha256(data).hexdigest() != entry['sha256']:
-                  raise ValueError('tri integrity mismatch')
-          PY
-          fi
-          node scripts/assemble-full-zip.mjs --runtime-zip "dist/$runtime" --bundled-events dist/events \
-            --tris-manifest dist/tris-manifest.json --tris-dir "$tris_dir" --install-manifest dist/install-manifest.json --out dist/
-          uv run --project python python scripts/check-desktop-notices.py "dist/dak-studio-windows-$id-full.zip" studio
-
       - name: Build and validate the Studio installer
         if: runner.os == 'Windows'
         shell: pwsh

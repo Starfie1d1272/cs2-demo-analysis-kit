@@ -88,7 +88,7 @@ def create_studio_updater(
 ) -> UploaderUpdateCoordinator:
     payload = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
     key_file = payload / "studio-update-public-key.txt"
-    context = ssl.create_default_context(cafile=str(payload / "studio-fixture-ca.pem"))
+    context = ssl.create_default_context(cafile=str(payload / "server.crt"))
     urllib.request.install_opener(urllib.request.build_opener(urllib.request.HTTPSHandler(context=context)))
 
     return UploaderUpdateCoordinator(

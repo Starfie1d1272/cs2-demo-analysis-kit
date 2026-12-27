@@ -33,7 +33,12 @@ try {
     Set-Content "$original/demos/original.zip" 'synthetic existing ZIP'
     $zipHash = (Get-FileHash "$original/demos/original.zip").Hash
     $n = Start-Process "$target/dak-studio.exe" -PassThru
-    if (!$n.WaitForExit(120000)) { throw 'n version did not hand off to automatic signed updater' }
+    if (!$n.WaitForExit(120000)) {
+        Get-ChildItem -LiteralPath "$env:APPDATA/DAK Studio/cache/logs" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-Content -LiteralPath $_.FullName -Tail 35
+        }
+        throw 'n version did not hand off to automatic signed updater'
+    }
     $limit = (Get-Date).AddSeconds(60)
     do {
         $apps = @(Get-Process 'dak-studio' -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq "$target\dak-studio.exe" -and $_.MainWindowTitle -eq 'DAK Studio 0.8.15'})
