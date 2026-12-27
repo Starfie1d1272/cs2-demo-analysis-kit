@@ -1,6 +1,6 @@
 {
   "name": "cs2-demo-analysis-kit",
-  "version": "0.8.14",
+  "version": "0.9.0",
   "private": true,
   "packageManager": "pnpm@12.30.1",
   "engines": {
