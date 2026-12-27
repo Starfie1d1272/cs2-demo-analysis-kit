@@ -18,3 +18,21 @@ const facts = buildPlayerRoundPerformanceFacts(pkg);
 - 展示模型由 presentation 定义。
 
 `assertPlayerRoundPerformanceFacts` 使用 canonical owner 的私有快照验证 supplied facts；源变化时按 owner 规则校验。它不承担外部鉴权。缺失数据保持 null，事件归因语义由本包统一维护。
+
+## 按回合读取回放
+
+```ts
+import { loadReplaySourceFromZip } from '@cs2dak/demo-io';
+import { createReplaySource } from '@cs2dak/core';
+
+const input = await loadReplaySourceFromZip(bytes);
+const source = createReplaySource(input, archiveSha256);
+if (source && source.roundNumbers.length) {
+  const round = source.round(source.roundNumbers[0]!);
+  // 将 round、source.sourceId、source.tickrate 与对应地图校准交给回放消费者。
+}
+```
+
+`createReplaySource` 也接受已加载的完整 `DemoPackage`。缺失或不可读的回放流返回 `null`。上下文索引单图事件，仅在调用 `round(roundNumber)` 时解码该回合的轨迹与射击，不保留已解码回合。输入及与其共享的观测数组按只读使用，切换来源时应释放旧上下文。回合号不属于当前来源、同一玩家轨迹重复或网格跨入其他回合时抛出 `RangeError`。跨会话或按归档缓存时传入不可混淆的来源标识，建议使用原始 ZIP 的 SHA-256。缺省取地图与 Demo 哈希，缺哈希时仅在同一输入对象生命周期内复用本地标识。
+
+`ReplayRoundFacts` 保留原始世界坐标、武器编码、采样网格和官方结束 tick。非末局以次局起点作为播放边界。3.0 未观测的头盔和姿态为 `null`，冻结期装备单独存放在 `loadout`。可选射击和武器流不可用为 `null`，已读取但本回合无记录为 `[]`。道具持有列缺失为 `null`，单帧空数组沿用格式合同的“无或未知”。火点是整个生命周期的观测并集，落地拆弹器是带 `inferred: true` 的推断，地面武器只记录观测区间和上一任持有者。C4 掉落区间以重新持包的首个有效采样或后续明确事件为界，缺失的拾取事件不会补写。伤害点使用 `enemy === true` 的有效 `healthDamage`，攻击点与受击点不可互相代填。

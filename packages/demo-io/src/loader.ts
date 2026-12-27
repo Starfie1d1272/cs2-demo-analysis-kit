@@ -1,6 +1,6 @@
 import { DemoReadError, openDemoPackage, type ConsumerManifest } from 'cs2-demo-format/parser';
 import { jsonParseFailureCause } from './json-diagnostics.js';
-import { invalidPlayerReference, type DemoPackage } from '@cs2dak/contract';
+import { invalidPlayerReference, type DemoPackage, type ReplaySource } from '@cs2dak/contract';
 
 export type DemoManifest = ConsumerManifest;
 export type DemoPackageLoadProfile = 'full' | 'evidence';
@@ -57,20 +57,53 @@ export async function loadDemoPackageFromZip(
 ): Promise<DemoPackage> {
   const reader = await open(bytes);
   const pkg: DemoPackage = {
+    ...(await readReplayFacts(reader)),
+    playerStats: await reader.read('playerStats'),
+    blinds: await reader.read('blinds'),
+    clutches: await reader.read('clutches'),
+  };
+  await readOptional(reader, pkg, options, ['shots', 'replay', 'duels', 'weapons']);
+  return pkg;
+}
+
+/** Select only streams needed for replay. cs2df validates and decodes each selected file. */
+export async function loadReplaySourceFromZip(
+  bytes: ArrayBuffer | Uint8Array,
+  options: Pick<DemoPackageLoadOptions, 'onDiagnostic'> = {},
+): Promise<ReplaySource> {
+  const reader = await open(bytes);
+  const pkg = await readReplayFacts(reader);
+  await readOptional(reader, pkg, { onDiagnostic: options.onDiagnostic }, [
+    'shots',
+    'replay',
+    'weapons',
+  ]);
+  return pkg;
+}
+
+type Reader = Awaited<ReturnType<typeof open>>;
+
+async function readReplayFacts(reader: Reader): Promise<ReplaySource> {
+  return {
     manifest: reader.manifest,
     match: await reader.read('match'),
     players: await reader.read('players'),
     rounds: await reader.read('rounds'),
     playerEconomies: await reader.read('playerEconomies'),
-    playerStats: await reader.read('playerStats'),
     kills: await reader.read('kills'),
     damages: await reader.read('damages'),
-    blinds: await reader.read('blinds'),
     bombs: await reader.read('bombs'),
     grenades: await reader.read('grenades'),
-    clutches: await reader.read('clutches'),
   };
-  for (const key of ['shots', 'replay', 'duels', 'weapons'] as const) {
+}
+
+async function readOptional(
+  reader: Reader,
+  pkg: ReplaySource,
+  options: DemoPackageLoadOptions,
+  keys: readonly ('shots' | 'replay' | 'duels' | 'weapons')[],
+) {
+  for (const key of keys) {
     function emit(
       code: OptionalInputDiagnostic['code'],
       phase: string,
@@ -124,5 +157,4 @@ export async function loadDemoPackageFromZip(
       }
     }
   }
-  return pkg;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ReplayPlaybackClock, sampleOptionsEqual } from './replay-playback-clock';
+import { ReplayPlaybackClock } from '@cs2-toolkit/replay';
+import { sampleOptionsEqual } from './replay-playback-clock';
 
 describe('ReplayPlaybackClock', () => {
   it.each([0.5, 1, 2, 4] as const)('advances at %sx and throttles tick updates', (speed) => {

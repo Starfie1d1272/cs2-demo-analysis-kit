@@ -270,7 +270,7 @@ function keyFor(roundNumber: number, playerIndex: number): string {
 }
 
 function playerAt(
-  pkg: DemoPackage,
+  pkg: Pick<DemoPackage, 'players'>,
   playerIndex: number,
   context: string,
 ): DemoPackage['players'][number] {
@@ -396,7 +396,9 @@ function fireWeapon(weapon: string): boolean {
   return ['inferno', 'molotov', 'incgrenade', 'incendiary'].includes(normalizeWeapon(weapon));
 }
 
-function sortKills(pkg: DemoPackage): Array<{ kill: DemoPackage['kills'][number]; index: number }> {
+function sortKills(
+  pkg: Pick<DemoPackage, 'kills'>,
+): Array<{ kill: DemoPackage['kills'][number]; index: number }> {
   return (pkg.kills ?? [])
     .map((kill, index) => ({ kill, index }))
     .sort(
@@ -408,7 +410,7 @@ function sortKills(pkg: DemoPackage): Array<{ kill: DemoPackage['kills'][number]
 }
 
 /** Canonical trade membership for the original kill objects; never mutates ZIP flags. */
-export function deriveKillTrades(pkg: DemoPackage): {
+export function deriveKillTrades(pkg: Pick<DemoPackage, 'kills' | 'players' | 'match'>): {
   tradeKills: ReadonlySet<DemoPackage['kills'][number]>;
   tradedDeaths: ReadonlySet<DemoPackage['kills'][number]>;
 } {

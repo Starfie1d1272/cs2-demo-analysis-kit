@@ -1,29 +1,17 @@
-import {
-  STANDARD_BOMB_SECONDS,
-  STANDARD_ROUND_SECONDS,
-  formatClockSeconds,
-  remainingRoundSeconds,
-} from '@cs2dak/maps';
+import { STANDARD_BOMB_SECONDS, STANDARD_ROUND_SECONDS, formatClockSeconds } from '@cs2dak/maps';
 import type { Side, TeamKey } from './models/primitives.js';
 import type { ReplayClockDurationSource, TimelineEvent } from './models/summary.js';
-import type { WorkspaceReplayRound } from './models/workspace.js';
+import {
+  deriveReplayClock as sampleClock,
+  type ReplayClockMode,
+  type ReplayClockPhase,
+  type ReplayClockRound,
+} from '@cs2-toolkit/replay';
+
+export { replayEndTick } from '@cs2-toolkit/replay';
+export type { ReplayClockMode, ReplayClockPhase, ReplayClockRound, ReplayClockDurationSource };
 
 export { STANDARD_BOMB_SECONDS, STANDARD_ROUND_SECONDS, formatClockSeconds };
-
-export type ReplayClockPhase = 'freeze' | 'round' | 'bomb' | 'round-end';
-export type ReplayClockMode = 'cursor' | 'event';
-export type { ReplayClockDurationSource };
-
-export interface ReplayClockRound {
-  freezeEndTick: number;
-  officialEndTick?: number;
-  targetEndTick?: number;
-  bomb: {
-    plantTick: number;
-    defuseTick: number | null;
-    explodeTick: number | null;
-  } | null;
-}
 
 export interface ReplayClockState {
   phase: ReplayClockPhase;
@@ -49,140 +37,35 @@ export type TimelineFactLabelInput =
 
 export type TimelineFactInput = BaseTimelineFactInput & TimelineFactLabelInput;
 
-function safeClockTickrate(tickrate: number): number {
-  return Number.isFinite(tickrate) && tickrate > 0 ? tickrate : 64;
-}
-
 function roundClockSeconds(seconds: number): number {
   return Math.round(seconds * 100) / 100;
 }
 
-function isPastBoundary(currentTick: number, boundaryTick: number, mode: ReplayClockMode): boolean {
-  return mode === 'event' ? currentTick > boundaryTick : currentTick >= boundaryTick;
-}
-
-function observedBombResolutionTick(bomb: ReplayClockRound['bomb']): number | null {
-  if (!bomb) return null;
-  const candidates = [bomb.defuseTick, bomb.explodeTick].filter(
-    (tick): tick is number => tick != null && Number.isFinite(tick) && tick >= bomb.plantTick,
-  );
-  return candidates.length > 0 ? Math.min(...candidates) : null;
-}
-
-/**
- * Derive match clock state for a tick using observed round/bomb boundaries:
- * - `mode: 'cursor'` (default, replay scrubber): transitions to `round-end` at `>=` the end boundary.
- * - `mode: 'event'` (timeline / duels): transitions to `round-end` strictly at `>`, preserving
- *   the clock on decisive same-tick kills, defusals, and explosions.
- * - Freeze phase: no countdown (`secondsRemaining: null`, `durationSource: null`).
- * - Post-round: observed transition window toward `targetEndTick` (or `0` when omitted).
- *   When `officialEndTick` is absent on legacy models, a valid `defuseTick`/`explodeTick`
- *   also closes the active bomb phase.
- * - Bomb phase (`currentTick >= plantTick`): observed `explodeTick - plantTick` when available;
- *   otherwise explicit standard C4 approximation (`STANDARD_BOMB_SECONDS`, `durationSource: 'standard'`).
- *   Early defusal ticks are never treated as total fuse duration.
- * - Active round phase: always uses `STANDARD_ROUND_SECONDS` (`durationSource: 'standard'`) because
- *   current v3 ZIP exports omit `mp_roundtime` and map unknown end reasons to `time_ran_out`.
- */
-function roundEndClockState(
-  round: ReplayClockRound,
-  endBoundaryTick: number,
-  currentTick: number,
-  safeTickrate: number,
-): ReplayClockState {
-  const hasNextRoundAnchor =
-    round.targetEndTick != null &&
-    Number.isFinite(round.targetEndTick) &&
-    round.targetEndTick > endBoundaryTick;
-  if (!hasNextRoundAnchor) {
-    return {
-      phase: 'round-end',
-      label: '结束',
-      secondsRemaining: 0,
-      display: '结束',
-      durationSource: 'observed',
-    };
-  }
-  const secondsRemaining = Math.max(0, (round.targetEndTick! - currentTick) / safeTickrate);
-  return {
-    phase: 'round-end',
-    label: '下一回合',
-    secondsRemaining,
-    display: formatClockSeconds(secondsRemaining),
-    durationSource: 'observed',
-  };
-}
-
+/** Toolkit owns tick boundaries and durations. Presentation owns the localized clock. */
 export function deriveReplayClock(
   round: ReplayClockRound,
   currentTick: number,
   tickrate: number,
   mode: ReplayClockMode = 'cursor',
 ): ReplayClockState {
-  const safeTickrate = safeClockTickrate(tickrate);
-  if (currentTick < round.freezeEndTick) {
-    return {
-      phase: 'freeze',
-      label: '准备',
-      secondsRemaining: null,
-      display: '准备',
-      durationSource: null,
-    };
-  }
-
-  const officialEndTick =
-    round.officialEndTick != null && Number.isFinite(round.officialEndTick)
-      ? round.officialEndTick
-      : null;
-  const bombEndTick = observedBombResolutionTick(round.bomb);
-  const endBoundaryTick = officialEndTick ?? bombEndTick;
-  if (endBoundaryTick != null && isPastBoundary(currentTick, endBoundaryTick, mode)) {
-    return roundEndClockState(round, endBoundaryTick, currentTick, safeTickrate);
-  }
-
-  if (round.bomb && currentTick >= round.bomb.plantTick) {
-    if (bombEndTick != null && isPastBoundary(currentTick, bombEndTick, mode)) {
-      return {
-        phase: 'round-end',
-        label: '结束',
-        secondsRemaining: 0,
-        display: '结束',
-        durationSource: 'observed',
-      };
-    }
-    const hasObservedExplosion =
-      round.bomb.explodeTick != null &&
-      Number.isFinite(round.bomb.explodeTick) &&
-      round.bomb.explodeTick >= round.bomb.plantTick;
-    const bombDuration = hasObservedExplosion
-      ? (round.bomb.explodeTick! - round.bomb.plantTick) / safeTickrate
-      : STANDARD_BOMB_SECONDS;
-    const secondsRemaining = Math.max(
-      0,
-      bombDuration - (currentTick - round.bomb.plantTick) / safeTickrate,
-    );
-    return {
-      phase: 'bomb',
-      label: 'C4',
-      secondsRemaining,
-      display: formatClockSeconds(secondsRemaining),
-      durationSource: hasObservedExplosion ? 'observed' : 'standard',
-    };
-  }
-
-  const secondsRemaining = remainingRoundSeconds(
+  const { phase, secondsRemaining, durationSource, nextRound } = sampleClock(
+    round,
     currentTick,
-    round.freezeEndTick,
-    safeTickrate,
-    STANDARD_ROUND_SECONDS,
+    tickrate,
+    { roundSeconds: STANDARD_ROUND_SECONDS, bombSeconds: STANDARD_BOMB_SECONDS },
+    mode,
   );
-  return {
-    phase: 'round',
-    label: '回合',
-    secondsRemaining,
-    display: formatClockSeconds(secondsRemaining),
-    durationSource: 'standard',
-  };
+  const label = {
+    freeze: '准备',
+    round: '回合',
+    bomb: 'C4',
+    'round-end': nextRound ? '下一回合' : '结束',
+  }[phase];
+  const display =
+    secondsRemaining == null || (phase === 'round-end' && !nextRound)
+      ? label
+      : formatClockSeconds(secondsRemaining);
+  return { phase, label, secondsRemaining, display, durationSource };
 }
 
 const BOMB_ACTION_LABELS: Record<string, string> = {
@@ -293,10 +176,4 @@ export function projectTimelineEvents(
       teamKey: fact.teamKey,
     };
   });
-}
-
-export function replayEndTick(round: WorkspaceReplayRound): number {
-  const end = round.targetEndTick ?? round.officialEndTick;
-  const lastDataTick = round.startTick + Math.max(0, round.frameCount - 1) * round.tickStep;
-  return Math.max(round.startTick, end != null && Number.isFinite(end) ? end : lastDataTick);
 }

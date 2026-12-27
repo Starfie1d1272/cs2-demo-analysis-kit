@@ -13,3 +13,7 @@ minimumReleaseAgeExclude:
   - '@rivalhub/rival-rating'
   - cs2-demo-format
 verifyDepsBeforeRun: error
+# Candidate from cs2-toolkit#43. Remove these overrides and fixtures once both packages are published.
+overrides:
+  '@cs2-toolkit/replay': file:fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz
+  '@cs2-toolkit/radar': file:fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz

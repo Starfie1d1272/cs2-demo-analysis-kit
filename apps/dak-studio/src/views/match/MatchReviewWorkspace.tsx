@@ -1,3 +1,4 @@
+import { damageHeatmapPoints } from '@cs2-toolkit/replay/heatmap';
 import { useStudioMapAssets } from '../../lib/radar-assets';
 import type { MatchWorkspaceModel, WorkspaceSpatialPoint } from '@cs2dak/presentation';
 import { displayWeaponName, sideLabel, economyLabelCn } from '@cs2dak/presentation';
@@ -32,7 +33,7 @@ interface MatchWorkspaceProps {
 }
 
 type WorkspaceView = MatchWorkspaceModel['tabs'][number]['key'];
-type HeatmapLayer = Extract<WorkspaceSpatialPoint['kind'], 'death' | 'kill' | 'grenade'>;
+type HeatmapLayer = MatchWorkspaceState['mapLayer'];
 
 const WORKSPACE_NAV: Array<{ key: WorkspaceView; label: string }> = [
   { key: 'replay', label: '回放' },
@@ -976,10 +977,37 @@ function MapWorkspace({
   layer,
   setLayer,
 }: MatchWorkspaceProps & { layer: HeatmapLayer; setLayer: (layer: HeatmapLayer) => void }) {
-  const renderableLayers = model.map.modes.filter(
-    (mode): mode is typeof mode & { key: HeatmapLayer } =>
-      mode.key === 'death' || mode.key === 'kill' || mode.key === 'grenade',
-  );
+  const damagePoints = useMemo(() => {
+    const rounds = model.replay.rounds;
+    if (!rounds.length || rounds.length !== model.rounds.length) return null;
+    const project = (endpoint: 'attacker' | 'victim') => {
+      const points = [];
+      for (const round of rounds) {
+        const observed = damageHeatmapPoints(round, endpoint);
+        if (!observed) return null;
+        const sides = new Map(round.players.map((player) => [player.steamId64, player.side]));
+        for (const point of observed) {
+          points.push({ ...point, side: sides.get(point.steamId64) ?? null });
+        }
+      }
+      return points;
+    };
+    const attacker = project('attacker');
+    const victim = project('victim');
+    return attacker && victim ? { attacker, victim } : null;
+  }, [model.replay, model.rounds.length]);
+  const renderableLayers: { key: HeatmapLayer; label: string; count: number }[] =
+    model.map.modes.filter(
+      (mode): mode is typeof mode & { key: HeatmapLayer } =>
+        mode.key === 'death' || mode.key === 'kill' || mode.key === 'grenade',
+    );
+  if (damagePoints) {
+    renderableLayers.push(
+      { key: 'attacker', label: '造成伤害', count: damagePoints.attacker.length },
+      { key: 'victim', label: '受到伤害', count: damagePoints.victim.length },
+    );
+  }
+  const visibleLayer = renderableLayers.some((mode) => mode.key === layer) ? layer : 'death';
   const heatmapPoints = model.map.points.filter(
     (point): point is WorkspaceSpatialPoint & { kind: 'kill' | 'death' | 'grenade' } =>
       point.kind === 'kill' || point.kind === 'death' || point.kind === 'grenade',
@@ -991,12 +1019,13 @@ function MapWorkspace({
         <HeatmapCanvas
           map={model.map.view}
           points={heatmapPoints}
+          damagePoints={damagePoints}
           players={model.players.map((p) => ({
             steamId64: p.row.steamId64,
             name: p.row.name,
             teamKey: p.row.teamKey,
           }))}
-          mode={layer}
+          mode={visibleLayer}
           onModeChange={setLayer}
         />
       </Panel>
@@ -1007,9 +1036,11 @@ function MapWorkspace({
               key={mode.key}
               type="button"
               role="radio"
-              aria-checked={layer === mode.key}
+              aria-checked={visibleLayer === mode.key}
               className={
-                layer === mode.key ? 'dak-layer-button dak-layer-button-active' : 'dak-layer-button'
+                visibleLayer === mode.key
+                  ? 'dak-layer-button dak-layer-button-active'
+                  : 'dak-layer-button'
               }
               onClick={() => setLayer(mode.key)}
             >

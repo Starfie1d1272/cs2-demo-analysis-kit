@@ -36,6 +36,23 @@ const packageFiles = z.object({
 });
 export type DemoPackage = z.infer<typeof packageFiles>;
 
+/** Files consumed by the single-round replay producer. No placeholder analysis streams. */
+export type ReplaySource = Pick<
+  DemoPackage,
+  | 'manifest'
+  | 'match'
+  | 'players'
+  | 'rounds'
+  | 'playerEconomies'
+  | 'kills'
+  | 'damages'
+  | 'bombs'
+  | 'grenades'
+  | 'shots'
+  | 'replay'
+  | 'weapons'
+>;
+
 // Column shape and dictionaries are local to a file. Player references become
 // checkable only when an optional stream is joined to the roster.
 export function invalidPlayerReference(

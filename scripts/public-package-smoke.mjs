@@ -62,7 +62,11 @@ try {
       ),
     ),
   );
-  const archives = {};
+  // Use the verified upstream candidate until the registry version is available.
+  const archives = {
+    '@cs2-toolkit/radar': join(root, 'fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz'),
+    '@cs2-toolkit/replay': join(root, 'fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz'),
+  };
   for (const name of names) {
     const directory = join(temporary, name);
     mkdirSync(directory);

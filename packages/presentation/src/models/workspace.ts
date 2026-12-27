@@ -157,7 +157,18 @@ export const workspaceMapSchema = z.object({
   }),
 });
 
+const replayPositionSchema = z.object({ x: z.number(), y: z.number(), z: z.number() });
+const replayPosture = {
+  isScoped: z.boolean(),
+  isWalking: z.boolean(),
+  isAirborne: z.boolean(),
+  isDucking: z.boolean(),
+  isInReload: z.boolean(),
+};
+
 export const workspaceReplayLoadoutSchema = z.object({
+  /** Freeze-end equipment only. Never a substitute for an observed frame. */
+  hasHelmet: z.boolean().optional(),
   /** 回合 freeze time 的主武器；手枪/eco 局可能为 null。 */
   primaryWeapon: z.string().nullable(),
   /** 回合 freeze time 的副武器；极少数丢枪/拾枪状态可能为 null。 */
@@ -174,18 +185,28 @@ export const workspaceReplayFrameSchema = z.object({
   z: z.number(),
   yaw: z.number(),
   hp: z.number().int().nonnegative().max(100),
-  /** 护甲值 0–100；旧模型缺省 0。 */
-  armor: z.number().int().nonnegative().max(100).optional().default(0),
+  pitch: z.number().optional(),
+  armor: z.number().int().nonnegative().max(100).optional(),
+  money: z.number().int().optional(),
+  equipValue: z.number().int().optional(),
+  ammo: z.number().int().nullish(),
   weapon: z.string().nullable(),
-  /** 当前帧真实持有道具；旧导出包缺省为空，UI 可回退到 loadout。 */
-  grenades: z.array(grenadeTypeSchema).optional().default([]),
+  /** 原始武器 key，用于物品分类。weapon 保留历史展示名。 */
+  weaponKey: z.string().nullish(),
+  /** null/缺省为整列未提供，空数组是原始空采样，可能无道具或未知。 */
+  grenades: z.array(grenadeTypeSchema).nullish(),
   alive: z.boolean(),
   flashed: z.boolean(),
-  flashRemainingSeconds: z.number().nonnegative().optional().default(0),
+  flashRemainingSeconds: z.number().nonnegative().optional(),
   hasDefuseKit: z.boolean(),
   hasBomb: z.boolean(),
-  /** 本回合是否有头盔（player-economies 查表，非逐帧变化）。 */
-  hasHelmet: z.boolean().optional().default(false),
+  /** 3.1+ 的逐帧观测。旧缓存可能只包含经济行投影，不把未知标为 false。 */
+  hasHelmet: z.boolean().nullish(),
+  isScoped: replayPosture.isScoped.nullish(),
+  isWalking: replayPosture.isWalking.nullish(),
+  isAirborne: replayPosture.isAirborne.nullish(),
+  isDucking: replayPosture.isDucking.nullish(),
+  isInReload: replayPosture.isInReload.nullish(),
 });
 
 export const workspaceReplayPlayerSchema = z.object({
@@ -194,12 +215,8 @@ export const workspaceReplayPlayerSchema = z.object({
   name: z.string(),
   teamKey: teamKeySchema,
   side: sideSchema,
-  loadout: workspaceReplayLoadoutSchema.optional().default({
-    primaryWeapon: null,
-    secondaryWeapon: null,
-    grenadeCount: 0,
-    grenades: [],
-  }),
+  crosshairCode: z.string().nullish(),
+  loadout: workspaceReplayLoadoutSchema.nullish(),
   frames: z.array(workspaceReplayFrameSchema),
 });
 
@@ -207,6 +224,7 @@ export const workspaceKillEventSchema = z.object({
   id: z.string(),
   tick: z.number().int().positive(),
   killerName: z.string().nullable(),
+  killerBlinded: z.boolean().nullish(),
   killerTeamKey: teamKeySchema.nullable(),
   victimName: z.string(),
   weapon: z.string(),
@@ -229,10 +247,7 @@ export const workspaceKillEventSchema = z.object({
 export const workspaceReplayGrenadeSchema = z.object({
   grenadeId: z.string().nullable().optional().default(null),
   throwerIndex: z.number().int().nonnegative().nullable().optional().default(null),
-  firePoints: z
-    .array(z.object({ x: z.number(), y: z.number(), z: z.number() }))
-    .optional()
-    .default([]),
+  firePoints: z.array(replayPositionSchema).nullish(),
   grenade: grenadeTypeSchema,
   /** 投掷者在该回合的阵营；烟雾边框按 T/CT 着色，而不是固定 teamA/teamB。 */
   throwerSide: sideSchema.nullable().optional().default(null),
@@ -244,8 +259,7 @@ export const workspaceReplayGrenadeSchema = z.object({
   throwY: z.number(),
   effectX: z.number(),
   effectY: z.number(),
-  /** 效果点 z 高度，双层地图按层过滤用；旧模型缺省 0（恒判上层兜底）。 */
-  effectZ: z.number().optional().default(0),
+  effectZ: z.number().optional(),
 });
 
 /** 道具飞行轨迹（v2.3+ 导出包才有），与玩家帧同一时间网格。 */
@@ -255,8 +269,7 @@ export const workspaceReplayProjectileSchema = z.object({
   startTick: z.number().int().positive(),
   x: z.array(z.number()),
   y: z.array(z.number()),
-  /** 与 x/y 同长的 z 高度序列；旧模型缺省空数组。 */
-  z: z.array(z.number()).optional().default([]),
+  z: z.array(z.number()).optional(),
 });
 
 /** C4 掉落期间（world 坐标）：从 dropped 到被捡起/安放之间的地面标记。 */
@@ -265,16 +278,17 @@ export const workspaceReplayGroundBombSchema = z.object({
   endTick: z.number().int().positive(),
   x: z.number(),
   y: z.number(),
-  z: z.number().optional().default(0),
+  z: z.number().optional(),
 });
 
 /** 拆弹器掉落期间（world 坐标）：持 kit 的 CT 阵亡 → kit 落地，直到被捡起/回合结束。 */
 export const workspaceReplayGroundDefuserSchema = z.object({
+  inferred: z.literal(true).optional(),
   startTick: z.number().int().positive(),
   endTick: z.number().int().positive(),
   x: z.number(),
   y: z.number(),
-  z: z.number().optional().default(0),
+  z: z.number().optional(),
 });
 
 /** C4 事件锚点（world 坐标）：plant 之后在落点定格显示。 */
@@ -282,25 +296,65 @@ export const workspaceReplayBombSchema = z.object({
   plantTick: z.number().int().positive(),
   x: z.number(),
   y: z.number(),
-  z: z.number().optional().default(0),
+  z: z.number().optional(),
   defuseTick: z.number().int().positive().nullable(),
   explodeTick: z.number().int().positive().nullable(),
 });
 
 export const workspaceReplayShotEventSchema = z.object({
+  ammo: z.number().int().nullish(),
+  posture: z.object(replayPosture).nullish(),
   tick: z.number().int().positive(),
   playerSteamId64: z.string(),
   weapon: z.string().nullable(),
 });
 
 export const workspaceReplayDamageEventSchema = z.object({
+  attackerPosition: replayPositionSchema.nullish(),
+  victimPosition: replayPositionSchema.optional(),
+  enemy: z.boolean().nullish(),
   tick: z.number().int().positive(),
   victimSteamId64: z.string(),
   attackerSteamId64: z.string().nullable(),
   healthDamage: z.number().int().nonnegative(),
 });
 
+const replayBombEventSchema = z.object({
+  roundNumber: z.number().int().positive(),
+  tick: z.number().int().positive(),
+  type: z.enum([
+    'plant_begin',
+    'plant_abort',
+    'planted',
+    'defuse_begin',
+    'defuse_abort',
+    'defused',
+    'exploded',
+    'dropped',
+    'picked_up',
+  ]),
+  site: z.enum(['a', 'b']).nullable(),
+  actorIndex: z.number().int().nonnegative().nullable(),
+  position: replayPositionSchema,
+});
+
+const replayGroundWeaponSchema = z.object({
+  roundNumber: z.number().int().positive(),
+  entityId: z.number().int().nonnegative(),
+  weapon: z.string(),
+  startTick: z.number().int().positive(),
+  endTick: z.number().int().positive(),
+  previousOwnerIndex: z.number().int().nonnegative().nullable(),
+  startPosition: replayPositionSchema,
+  endPosition: replayPositionSchema,
+});
+
 export const workspaceReplayRoundSchema = z.object({
+  sourceId: z.string().min(1).optional(),
+  mapName: z.string().optional(),
+  tickrate: z.number().int().positive().optional(),
+  bombEvents: z.array(replayBombEventSchema).optional(),
+  groundWeapons: z.array(replayGroundWeaponSchema).nullish(),
   roundNumber: z.number().int().positive(),
   startTick: z.number().int().positive(),
   /** 比赛钟开始倒计时的 freeze end tick。 */
@@ -311,8 +365,8 @@ export const workspaceReplayRoundSchema = z.object({
   kills: z.array(workspaceKillEventSchema),
   grenades: z.array(workspaceReplayGrenadeSchema),
   projectiles: z.array(workspaceReplayProjectileSchema),
-  shots: z.array(workspaceReplayShotEventSchema).optional().default([]),
-  damages: z.array(workspaceReplayDamageEventSchema).optional().default([]),
+  shots: z.array(workspaceReplayShotEventSchema).nullish(),
+  damages: z.array(workspaceReplayDamageEventSchema).nullish(),
   /** 该回合未下包时 null。 */
   bomb: workspaceReplayBombSchema.nullable(),
   /** C4 掉落在地上的区间（掉落→捡起/安放）。数组可能为空。 */

@@ -181,6 +181,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@cs2-toolkit/replay': file:fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz
+  '@cs2-toolkit/radar': file:fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz
+
 importers:
 
   .:
@@ -243,6 +247,9 @@ importers:
       '@cs2-toolkit/game-data':
         specifier: 1.0.0
         version: 1.0.0
+      '@cs2-toolkit/replay':
+        specifier: file:../../fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz
+        version: file:fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz(react@19.3.1)
       '@cs2dak/analytics':
         specifier: workspace:*
         version: link:../../packages/analytics
@@ -490,6 +497,9 @@ importers:
       '@cs2-toolkit/game-data':
         specifier: 1.0.0
         version: 1.0.0
+      '@cs2-toolkit/replay':
+        specifier: file:../../fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz
+        version: file:fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz(react@19.3.1)
       '@cs2dak/maps':
         specifier: workspace:*
         version: link:../maps
@@ -512,8 +522,11 @@ importers:
         specifier: 1.0.0
         version: 1.0.0
       '@cs2-toolkit/radar':
-        specifier: 1.0.0
-        version: 1.0.0(react@19.3.1)
+        specifier: file:../../fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz
+        version: file:fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz(react@19.3.1)
+      '@cs2-toolkit/replay':
+        specifier: file:../../fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz
+        version: file:fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz(react@19.3.1)
       '@cs2dak/maps':
         specifier: workspace:*
         version: link:../maps
@@ -732,14 +745,20 @@ packages:
     resolution: {integrity: sha512-TISh2eb5c0ItdnenAL+3TDGUvTWOITLqra3jSAFKnKcprsaYxvs44nMDz9GRznmcUFUkbrVfxQA8IXVph20d8Q==}
     engines: {node: '>=22.0.0'}
 
-  '@cs2-toolkit/radar@1.0.0':
-    resolution: {integrity: sha512-DY2ndoWGihr0Piuh2FMSXRtpSPyM1y1wgnkqdgFGRqu2Duj2j8xnv3EfVYAvguKuBlN+vE8cXekB2U/bkCz8vg==}
+  '@cs2-toolkit/radar@file:fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz':
+    resolution: {integrity: sha512-ruemddjOxoufD591J6UczBlF5skS1IrLnUDzbmNxsxdHpBPJqcuMqgeZb2HSWNWx3mFN0xRacYCGQBROSWWK1g==, tarball: file:fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz}
+    version: 1.1.0
     engines: {node: '>=22.0.0'}
     peerDependencies:
       react: '>=18.0.0'
     peerDependenciesMeta:
       react:
         optional: true
+
+  '@cs2-toolkit/replay@file:fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz':
+    resolution: {integrity: sha512-FMdpVal4BK4O39oKsQU1U2WmanqG+WjxA1X0K1AB4/e7APdiUuD8UnD2zZbgNT51NHJSj+zBeDNiCbDbCebkaw==, tarball: file:fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz}
+    version: 0.1.0
+    engines: {node: '>=22.0.0'}
 
   '@cs2-toolkit/stats@1.0.0':
     resolution: {integrity: sha512-C5OdmgptubziQlKcqgayKenENzBPuPZmHS+k4S+mWrwV3k0CPWIKjz8rgTbNnMJnKqNSGgVOfSKgsRv3YjwvoQ==}
@@ -1926,11 +1945,18 @@ snapshots:
 
   '@cs2-toolkit/game-data@1.0.0': {}
 
-  '@cs2-toolkit/radar@1.0.0(react@19.3.1)':
+  '@cs2-toolkit/radar@file:fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz(react@19.3.1)':
     dependencies:
       '@cs2-toolkit/game-data': 1.0.0
     optionalDependencies:
       react: 19.3.1
+
+  '@cs2-toolkit/replay@file:fixtures/sdk/cs2-toolkit-replay-0.1.0.tgz(react@19.3.1)':
+    dependencies:
+      '@cs2-toolkit/game-data': 1.0.0
+      '@cs2-toolkit/radar': file:fixtures/sdk/cs2-toolkit-radar-1.1.0.tgz(react@19.3.1)
+    transitivePeerDependencies:
+      - react
 
   '@cs2-toolkit/stats@1.0.0': {}
 

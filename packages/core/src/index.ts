@@ -1,3 +1,4 @@
+export { createReplaySource, type ReplayRoundFacts } from './replay.js';
 export { normalizeDemoPackage, parsePackageJson } from './normalize.js';
 export { createPlayerResolver, createResolverFromPackage } from './resolve.js';
 export type { PlayerResolver } from './resolve.js';
