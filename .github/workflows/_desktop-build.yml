@@ -106,8 +106,8 @@ jobs:
         run: |
           fixture="$RUNNER_TEMP/studio-signed-fixture"
           mkdir -p "$fixture"
-          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$fixture/server.key" -out "$fixture/server.crt" -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost
-          uv run --project python --frozen python - "$fixture" <<'PYCODE'
+          MSYS2_ARG_CONV_EXCL="/CN=" openssl req -x509 -newkey rsa:2048 -nodes -keyout "$fixture/server.key" -out "$fixture/server.crt" -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost
+          uv run --project python --frozen python - "$(cygpath -w "$fixture")" <<'PYCODE'
           import base64, pathlib, sys
           from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
           key = Ed25519PrivateKey.generate()

@@ -27,6 +27,7 @@ jobs:
       build_only: ${{ inputs.build_only || false }}
 
   release:
+    if: ${{ false }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
