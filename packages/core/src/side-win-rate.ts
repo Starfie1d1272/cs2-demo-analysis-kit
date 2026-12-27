@@ -1,3 +1,4 @@
+import { assertTrustedRoundResults } from './round-integrity.js';
 import type { DemoPackage, Side, TeamKey } from '@cs2dak/contract';
 
 export interface SideWinRateStats {
@@ -36,6 +37,7 @@ function aggregateSideWinRates(rows: SideRoundResult[]): Partial<Record<Side, Si
  * 取代产品从数据库行重新拼装的 half-side 聚合；产品只负责选择 DemoPackage。
  */
 export function buildTeamSideWinRates(pkg: DemoPackage): TeamSideWinRates {
+  assertTrustedRoundResults(pkg);
   return {
     teamA: aggregateSideWinRates(
       pkg.rounds.map((round) => ({

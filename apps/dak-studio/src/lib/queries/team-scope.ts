@@ -1,5 +1,5 @@
 import { getDerivedCacheStore } from '../derived-cache';
-import { matchIdForEntry, type StudioDemoEntry } from '../demo-entry';
+import { hasCurrentAnalysis, matchIdForEntry, type StudioDemoEntry } from '../demo-entry';
 import type { IdentityOptions } from '../identity';
 import { displayTeamName } from '../team-identity';
 import { withStoredAnalysis } from './query-cache';
@@ -25,8 +25,8 @@ export async function roleGroups(
   identity?: IdentityOptions,
   selectedTeams: string[] = [],
 ) {
-  const matchIds = entries.map(matchIdForEntry);
-  const stored = await getDerivedCacheStore().getTournament({ matchIds });
+  const matchIds = entries.filter(hasCurrentAnalysis).map(matchIdForEntry);
+  const stored = matchIds.length ? await getDerivedCacheStore().getTournament({ matchIds }) : [];
   const byMatch = new Map(stored.map((row) => [row.matchId, row]));
   const input = entries.map((entry) => {
     const matchId = matchIdForEntry(entry);

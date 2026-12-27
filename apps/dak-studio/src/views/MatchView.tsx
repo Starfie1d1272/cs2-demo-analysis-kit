@@ -1,3 +1,5 @@
+import { UntrustedRoundResultsError } from '@cs2dak/core';
+import { RestrictedMatchReplay } from './match/RestrictedMatchReplay';
 import { readPinnedPlayer } from '../lib/pin';
 import { usePageReady } from '../lib/use-page-ready';
 import {
@@ -18,7 +20,13 @@ import {
   ROUND_FILTER_DEFAULT,
   type MatchWorkspaceState,
 } from '../lib/match-workspace-state';
-import { entryDate, matchIdForEntry, type StudioDemoEntry } from '../lib/demo-entry';
+import {
+  entryDate,
+  hasCurrentAnalysis,
+  matchIdForEntry,
+  withoutMatchScore,
+  type StudioDemoEntry,
+} from '../lib/demo-entry';
 import { loadMatchWorkspaceModel } from '../lib/match-workspace-loader';
 import { listSeriesRecords, type StudioSeriesRecord } from '../lib/series';
 import { EmptyState } from '@cs2dak/react';
@@ -105,12 +113,28 @@ export function MatchView({
   const [loaded, setLoaded] = useState<{
     id: string;
     generation: number;
+    sourceRevision?: string;
     model: MatchWorkspaceModel;
     state: MatchWorkspaceState;
   } | null>(null);
-  const model = loaded?.id === activeId ? loaded.model : null;
-  const staleModel =
-    !!model && (analysis.status !== 'ready' || loaded!.generation !== analysis.generation);
+  const [detectedRestriction, setDetectedRestriction] = useState<{
+    id: string;
+    generation: number;
+    issues: UntrustedRoundResultsError['issues'];
+  } | null>(null);
+  const restriction =
+    activeEntry?.analysisRestriction ??
+    (detectedRestriction?.id === activeId && detectedRestriction.generation === analysis.generation
+      ? detectedRestriction.issues
+      : null);
+  const model =
+    !restriction &&
+    analysis.status === 'ready' &&
+    loaded?.id === activeId &&
+    loaded.generation === analysis.generation &&
+    loaded.sourceRevision === activeEntry?.sourceRevision
+      ? loaded.model
+      : null;
   const [pinned, setPinned] = useState<string[] | null>(null);
   const [pinnedError, setPinnedError] = useState(false);
   const mayApplyPinned = useRef(!workspaceState);
@@ -137,14 +161,15 @@ export function MatchView({
   const [seriesError, setSeriesError] = useState<string | null>(null);
   const [summaryMode, setSummaryMode] = useState(false);
   const [summary, setSummary] = useState<SeriesSummary | null>(null);
-  const [summaryGeneration, setSummaryGeneration] = useState(-1);
+  const [summaryKey, setSummaryKey] = useState<string | null>(null);
   // 50+ 场时纯下拉不可用：搜索过滤（队名/地图/日期/文件名）+ 按地图分组
   const [matchSearch, setMatchSearch] = useState('');
 
   usePageReady(
     !activeId ||
       !activeEntry ||
-      (seriesReady && (model !== null || error !== null || analysis.status === 'error')),
+      (seriesReady &&
+        (model !== null || !!restriction || error !== null || analysis.status === 'error')),
     onPageReady,
   );
 
@@ -165,9 +190,29 @@ export function MatchView({
     };
   }, []);
 
+  // Hide old score metadata as soon as the active source is invalidated, including
+  // legacy sources classified by the loader before the directory refresh.
+  const hideActiveScore =
+    !!restriction ||
+    analysis.status !== 'ready' ||
+    (loaded?.id === activeId && loaded.generation !== analysis.generation);
+  const visibleEntries = useMemo(
+    () =>
+      hideActiveScore && activeEntry
+        ? entries.map((entry) =>
+            entry.id === activeId
+              ? {
+                  ...withoutMatchScore(entry),
+                  ...(restriction ? { analysisRestriction: [...restriction] } : {}),
+                }
+              : entry,
+          )
+        : entries,
+    [entries, activeEntry, activeId, restriction, hideActiveScore],
+  );
   const groupedEntries = useMemo(() => {
     const term = matchSearch.trim().toLowerCase();
-    const hit = entries.filter((entry) => {
+    const hit = visibleEntries.filter((entry) => {
       if (!term) return true;
       return [
         entry.fileName,
@@ -187,7 +232,7 @@ export function MatchView({
       groups.set(entry.meta.mapName, list);
     }
     return [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [entries, matchSearch]);
+  }, [visibleEntries, matchSearch]);
 
   // 当前 demo 所属的系列赛（含它的 entryIds）
   const activeSeries = useMemo(
@@ -200,10 +245,10 @@ export function MatchView({
   const seriesEntries = useMemo(() => {
     if (!activeSeries) return [];
     return activeSeries.entryIds
-      .map((id) => entries.find((entry) => entry.id === id))
+      .map((id) => visibleEntries.find((entry) => entry.id === id))
       .filter((entry): entry is StudioDemoEntry => Boolean(entry))
       .sort((a, b) => a.fileName.localeCompare(b.fileName));
-  }, [activeSeries, entries]);
+  }, [activeSeries, visibleEntries]);
 
   // 切换当前 demo 时退出汇总模式
   useEffect(() => {
@@ -211,7 +256,8 @@ export function MatchView({
   }, [activeId]);
 
   useEffect(() => {
-    if (!activeId || !activeEntry || analysis.status !== 'ready') return;
+    if (!activeId || !activeEntry || activeEntry.analysisRestriction || analysis.status !== 'ready')
+      return;
     setShowQa(false);
     for (const key of modelCache.keys())
       if (!key.startsWith(`${analysis.generation}:`)) modelCache.delete(key);
@@ -222,6 +268,7 @@ export function MatchView({
       setLoaded((prev) => ({
         id: activeId,
         generation: analysis.generation,
+        sourceRevision: activeEntry.sourceRevision,
         model: cached,
         state:
           prev?.id === activeId
@@ -242,6 +289,7 @@ export function MatchView({
           setLoaded((prev) => ({
             id: activeId,
             generation: analysis.generation,
+            sourceRevision: activeEntry.sourceRevision,
             model: built,
             state:
               prev?.id === activeId
@@ -253,7 +301,15 @@ export function MatchView({
         }
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) {
+          if (err instanceof UntrustedRoundResultsError)
+            setDetectedRestriction({
+              id: activeId,
+              generation: analysis.generation,
+              issues: err.issues,
+            });
+          else setError(err instanceof Error ? err.message : String(err));
+        }
       });
     return () => {
       cancelled = true;
@@ -262,6 +318,7 @@ export function MatchView({
     activeId,
     Boolean(activeEntry),
     activeEntry?.sourceRevision,
+    activeEntry?.analysisRestriction,
     analysis.generation,
     analysis.status,
   ]);
@@ -322,8 +379,9 @@ export function MatchView({
     if (!model || !activeEntry) return;
     if (
       evidenceSession &&
-      matchIdForEntry(activeEntry) !==
-        evidenceSession.queue[evidenceSession.activeIndex].evidence.matchId
+      (!hasCurrentAnalysis(activeEntry) ||
+        matchIdForEntry(activeEntry) !==
+          evidenceSession.queue[evidenceSession.activeIndex].evidence.matchId)
     )
       return;
     if (deepLink && !model.rounds.some((round) => round.roundNumber === deepLink.roundNumber))
@@ -343,14 +401,20 @@ export function MatchView({
     );
   }, [model, activeEntry, deepLink, evidenceSession, onOpened]);
 
+  const summaryEntries = useMemo(() => seriesEntries.filter(hasCurrentAnalysis), [seriesEntries]);
+  const currentSummaryKey = JSON.stringify([
+    analysis.generation,
+    summaryEntries.map((entry) => [entry.id, entry.sourceRevision]),
+  ]);
+
   // 汇总模式：懒构建系列内各图模型 → 跨图记分板
   useEffect(() => {
-    if (!summaryMode || !activeSeries || seriesEntries.length === 0 || analysis.status !== 'ready')
+    if (!summaryMode || !activeSeries || summaryEntries.length === 0 || analysis.status !== 'ready')
       return;
     let cancelled = false;
     setSummary(null);
     Promise.all(
-      seriesEntries.map(async (entry) => ({
+      summaryEntries.map(async (entry) => ({
         matchId: matchIdForEntry(entry),
         model: await loadModel(entry, analysis.generation),
       })),
@@ -359,7 +423,7 @@ export function MatchView({
         if (!cancelled) {
           assertAnalysisGeneration(analysis.generation);
           setSummary(buildSeriesSummary(matches));
-          setSummaryGeneration(analysis.generation);
+          setSummaryKey(currentSummaryKey);
         }
       })
       .catch(() => {
@@ -368,7 +432,14 @@ export function MatchView({
     return () => {
       cancelled = true;
     };
-  }, [summaryMode, activeSeries, seriesEntries, analysis.generation, analysis.status]);
+  }, [
+    summaryMode,
+    activeSeries,
+    summaryEntries,
+    currentSummaryKey,
+    analysis.generation,
+    analysis.status,
+  ]);
 
   if (activeId && !activeEntry && !evidenceSession) {
     return (
@@ -407,6 +478,8 @@ export function MatchView({
   const invalidEvidence =
     evidenceSession &&
     (!activeEntry ||
+      !hasCurrentAnalysis(activeEntry) ||
+      !!restriction ||
       matchIdForEntry(activeEntry) !==
         evidenceSession.queue[evidenceSession.activeIndex].evidence.matchId ||
       (model && !model.rounds.some((round) => round.roundNumber === deepLink?.roundNumber)));
@@ -415,6 +488,12 @@ export function MatchView({
       variant="insufficient"
       title="原证据回合当前无法定位"
       hint="来源比赛或回合不可用。"
+    />
+  ) : restriction && activeEntry && analysis.status === 'ready' ? (
+    <RestrictedMatchReplay
+      key={`${activeId}:${analysis.generation}:${activeEntry.sourceRevision}`}
+      entryId={activeEntry.id}
+      issues={restriction}
     />
   ) : !model && analysis.status !== 'ready' ? (
     <div className="stu-loading">
@@ -428,12 +507,15 @@ export function MatchView({
     <MatchReviewWorkspace
       model={model}
       onExportCurrent={
-        !staleModel && !error && activeEntry && loaded
-          ? (format) =>
+        !error && activeEntry && hasCurrentAnalysis(activeEntry) && loaded
+          ? (format) => {
+              const current = getAnalysisDataSnapshot();
+              if (current.status !== 'ready' || current.generation !== loaded.generation) return;
               downloadAnalysisResult(
                 buildMatchAnalysisResult(model, activeEntry, loaded.state),
                 format,
-              )
+              );
+            }
           : undefined
       }
       onReviewChoice={() => {
@@ -441,22 +523,28 @@ export function MatchView({
       }}
       onAnalyzePlayer={onAnalyzePlayer}
       pinnedIds={pinned ?? []}
-      onNote={(roundNumber) => {
-        if (activeEntry)
-          openStudyNoteEditor({
-            title: `${activeEntry.meta.teamAName} vs ${activeEntry.meta.teamBName} · R${roundNumber}`,
-            body: '',
-            purpose: 'review',
-            playerKey: null,
-            evidence: [
-              captureSavedEvidence(activeEntry, {
-                matchId: matchIdForEntry(activeEntry),
-                roundNumber,
-                reason: '比赛回合笔记',
-              }),
-            ],
-          });
-      }}
+      onNote={
+        activeEntry && hasCurrentAnalysis(activeEntry)
+          ? (roundNumber) => {
+              const current = getAnalysisDataSnapshot();
+              if (current.status !== 'ready' || current.generation !== loaded?.generation) return;
+              if (activeEntry)
+                openStudyNoteEditor({
+                  title: `${activeEntry.meta.teamAName} vs ${activeEntry.meta.teamBName} · R${roundNumber}`,
+                  body: '',
+                  purpose: 'review',
+                  playerKey: null,
+                  evidence: [
+                    captureSavedEvidence(activeEntry, {
+                      matchId: matchIdForEntry(activeEntry),
+                      roundNumber,
+                      reason: '比赛回合笔记',
+                    }),
+                  ],
+                });
+            }
+          : undefined
+      }
       state={loaded!.state}
       onStateChange={(state) => {
         if (loaded?.state.replay?.playing && state.replay && !state.replay.playing)
@@ -468,11 +556,9 @@ export function MatchView({
 
   return (
     <div className="stu-view stu-view-flush">
-      {model && (staleModel || error) && (
+      {model && activeEntry && !hasCurrentAnalysis(activeEntry) && (
         <p role="status" className="stu-muted">
-          {error || analysis.status === 'error'
-            ? '更新失败，显示旧版本结果。'
-            : '正在更新，显示旧版本结果。'}
+          重建分析数据后可保存证据与导出。
         </p>
       )}
       {pinnedError && (
@@ -505,8 +591,8 @@ export function MatchView({
             <optgroup key={mapName} label={`${mapName}（${group.length} 场）`}>
               {group.map((entry) => (
                 <option key={entry.id} value={entry.id}>
-                  {entry.meta.teamAName} {entry.meta.teamAScore}:{entry.meta.teamBScore}{' '}
-                  {entry.meta.teamBName}
+                  {entry.meta.teamAName} {entry.meta.teamAScore ?? '—'}:
+                  {entry.meta.teamBScore ?? '—'} {entry.meta.teamBName}
                   {entryDate(entry) ? ` · ${entryDate(entry)}` : ''}
                 </option>
               ))}
@@ -582,9 +668,7 @@ export function MatchView({
             activeId={activeId ?? ''}
             summaryMode={summaryMode}
             summary={
-              analysis.status === 'ready' && summaryGeneration === analysis.generation
-                ? summary
-                : null
+              analysis.status === 'ready' && summaryKey === currentSummaryKey ? summary : null
             }
             onSelectMap={(id) => {
               setSummaryMode(false);

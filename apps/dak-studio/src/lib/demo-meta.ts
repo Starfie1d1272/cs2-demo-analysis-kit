@@ -8,8 +8,8 @@ export interface DemoMeta {
   mapName: string;
   teamAName: string;
   teamBName: string;
-  teamAScore: number;
-  teamBScore: number;
+  teamAScore: number | null;
+  teamBScore: number | null;
   roundCount: number;
   durationSeconds: number;
   playerCount: number;
@@ -21,13 +21,13 @@ export interface DemoMeta {
   matchDate: string | null;
 }
 
-export function metaFromPackage(pkg: DemoPackage): DemoMeta {
+export function metaFromPackage(pkg: DemoPackage, replayOnly = false): DemoMeta {
   return {
     mapName: pkg.match.mapName,
     teamAName: pkg.match.teamA.name ?? 'Team A',
     teamBName: pkg.match.teamB.name ?? 'Team B',
-    teamAScore: pkg.match.teamA.score,
-    teamBScore: pkg.match.teamB.score,
+    teamAScore: replayOnly ? null : pkg.match.teamA.score,
+    teamBScore: replayOnly ? null : pkg.match.teamB.score,
     roundCount: pkg.rounds.length,
     durationSeconds: pkg.match.durationSeconds,
     playerCount: pkg.players.length,

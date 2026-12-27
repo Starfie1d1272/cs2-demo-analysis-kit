@@ -234,12 +234,12 @@ export async function getPlayerMapPool(
     identityMap: identity?.map ?? {},
     cohortRows,
     weaponRows,
-    matches: entries.map((entry) => ({
-      matchId: matchIdForEntry(entry),
-      mapName: entry.meta.mapName,
-      teamAScore: entry.meta.teamAScore,
-      teamBScore: entry.meta.teamBScore,
-    })),
+    matches: entries.flatMap((entry) => {
+      const { teamAScore, teamBScore, mapName } = entry.meta;
+      return teamAScore == null || teamBScore == null
+        ? []
+        : [{ matchId: matchIdForEntry(entry), mapName, teamAScore, teamBScore }];
+    }),
   });
   return {
     rows: buildPlayerMapPool(result.rows, roleProfile),

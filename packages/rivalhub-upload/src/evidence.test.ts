@@ -72,6 +72,9 @@ it("omits optional streams without changing Evidence V1 and blocks genuine sourc
   expect(() => build({ ...stableFixture, playerStats: undefined } as unknown as DemoPackage)).toThrow(/playerStats/);
   const corrupt = { ...stableFixture, match: { ...stableFixture.match, teamA: { ...stableFixture.match.teamA, score: stableFixture.match.teamA.score + 1 } } };
   expect(() => build(corrupt)).toThrow("score.round_winners_mismatch");
+  const overlap = { ...stableFixture, rounds: stableFixture.rounds.map((row, index) => index === 0 ? { ...row, endTick: stableFixture.rounds[1]!.startTick } : row) };
+  expect(() => build(overlap)).toThrow("rounds.result_after_next_start");
+
 });
 
 it("resolves a reversed online lineup and refuses an unrecognized member", () => {

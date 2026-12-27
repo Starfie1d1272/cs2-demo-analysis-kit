@@ -1,13 +1,4 @@
-/**
- * Canvas-based heatmap renderer.
- *
- * Two-pass algorithm adapted from simpleheat (BSD-2-Clause) and CS Demo Manager:
- *   1. Stamp blurred grayscale circles at each event point — dense areas accumulate
- *      higher alpha values.
- *   2. Colorize: map each pixel's accumulated alpha through a gradient LUT.
- *
- * This replaces the previous DOM-span approach which could not render true density.
- */
+import { HeatmapRenderer } from '@cs2-toolkit/replay/heatmap';
 import type { DemoViewModel, GrenadeType, HeatmapPoint, Side, TeamKey } from '@cs2dak/presentation';
 import {
   getMapCalibration,
@@ -17,80 +8,6 @@ import {
   type MapLevel,
 } from '@cs2dak/maps/calibration';
 import { useEffect, useMemo, useRef, useState } from 'react';
-
-// ── HeatmapRenderer (adapted from simpleheat / CS Demo Manager, BSD-2-Clause) ─
-
-class HeatmapRenderer {
-  private ctx: CanvasRenderingContext2D;
-  private stamp: HTMLCanvasElement;
-  private gradient = new Uint8ClampedArray(256 * 4);
-  private radius = 0;
-
-  constructor(canvas: HTMLCanvasElement) {
-    this.ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D;
-    this.stamp = document.createElement('canvas');
-  }
-
-  setRadius(r: number, blur = 15) {
-    const ctx = this.stamp.getContext('2d') as CanvasRenderingContext2D;
-    this.radius = r + blur;
-    this.stamp.width = this.radius * 2;
-    this.stamp.height = this.radius * 2;
-    ctx.clearRect(0, 0, this.stamp.width, this.stamp.height);
-    // Draw the circle off-canvas; only its shadow falls within bounds.
-    ctx.shadowOffsetX = ctx.shadowOffsetY = this.radius * 2;
-    ctx.shadowBlur = blur;
-    ctx.shadowColor = 'black';
-    ctx.beginPath();
-    ctx.arc(-this.radius, -this.radius, r, 0, Math.PI * 2, true);
-    ctx.closePath();
-    ctx.fill();
-  }
-
-  setGradient(stops: Record<number, string>) {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1;
-    canvas.height = 256;
-    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    for (const [stop, color] of Object.entries(stops)) {
-      grad.addColorStop(Number(stop), color);
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 1, 256);
-    this.gradient = ctx.getImageData(0, 0, 1, 256).data;
-  }
-
-  draw(points: Array<[number, number]>, stampAlpha: number, finalAlpha: number) {
-    const { ctx } = this;
-    const { width, height } = ctx.canvas;
-    ctx.clearRect(0, 0, width, height);
-
-    for (const [x, y] of points) {
-      ctx.globalAlpha = stampAlpha;
-      ctx.drawImage(this.stamp, x - this.radius, y - this.radius);
-    }
-
-    if (width > 0 && height > 0) {
-      const image = ctx.getImageData(0, 0, width, height);
-      this.colorize(image.data, finalAlpha);
-      ctx.putImageData(image, 0, 0);
-    }
-  }
-
-  private colorize(pixels: Uint8ClampedArray, alpha: number) {
-    const { gradient } = this;
-    for (let i = 0; i < pixels.length; i += 4) {
-      const j = pixels[i + 3] * 4;
-      if (j) {
-        pixels[i] = gradient[j];
-        pixels[i + 1] = gradient[j + 1];
-        pixels[i + 2] = gradient[j + 2];
-        pixels[i + 3] = pixels[i + 3] * alpha;
-      }
-    }
-  }
-}
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -105,18 +22,27 @@ const HEAT_GRADIENT: Record<number, string> = {
   1.0: 'red',
 };
 
-type HeatmapMode = HeatmapPoint['kind'];
+type DamageEndpoint = 'attacker' | 'victim';
+type HeatmapMode = HeatmapPoint['kind'] | DamageEndpoint;
+type DamagePoint = Pick<HeatmapPoint, 'x' | 'y' | 'steamId64' | 'side'> & {
+  z: number | null;
+  healthDamage: number;
+};
 
 const MODE_LABELS: Record<HeatmapMode, string> = {
   death: '死亡位置',
   kill: '击杀位置',
   grenade: '道具落点',
+  attacker: '造成伤害',
+  victim: '受到伤害',
 };
 
 const LEGEND_COLORS: Record<HeatmapMode, string> = {
   death: 'var(--dak-danger)',
   kill: 'var(--dak-ok)',
   grenade: 'var(--dak-warn)',
+  attacker: 'var(--dak-ok)',
+  victim: 'var(--dak-danger)',
 };
 
 // ── Grenade filter ────────────────────────────────────────────────────────────
@@ -145,6 +71,8 @@ function matchesGrenadeFilter(grenadeType: GrenadeType | null, filter: GrenadeFi
 export interface HeatmapCanvasProps {
   map: DemoViewModel['map'];
   points: HeatmapPoint[];
+  /** Effective enemy HP at the attacker's / victim's position. Omit if unobserved. */
+  damagePoints?: Record<DamageEndpoint, DamagePoint[]> | null;
   /** Player roster for per-player filtering. When omitted the filter UI is hidden. */
   players?: Array<{ steamId64: string; name: string; teamKey: TeamKey }>;
   mode?: HeatmapMode;
@@ -154,6 +82,7 @@ export interface HeatmapCanvasProps {
 export function HeatmapCanvas({
   map,
   points,
+  damagePoints,
   players,
   mode: controlledMode,
   onModeChange,
@@ -167,7 +96,11 @@ export function HeatmapCanvas({
   // Empty set = all players shown.
   const [selectedSteamIds, setSelectedSteamIds] = useState<ReadonlySet<string>>(new Set());
 
-  const mode = controlledMode ?? internalMode;
+  const requestedMode = controlledMode ?? internalMode;
+  const mode =
+    !damagePoints && (requestedMode === 'attacker' || requestedMode === 'victim')
+      ? 'death'
+      : requestedMode;
   const setMode = (next: HeatmapMode) => {
     setInternalMode(next);
     onModeChange?.(next);
@@ -193,35 +126,57 @@ export function HeatmapCanvas({
       death: points.filter((p) => p.kind === 'death').length,
       kill: points.filter((p) => p.kind === 'kill').length,
       grenade: points.filter((p) => p.kind === 'grenade').length,
+      attacker: damagePoints?.attacker.length,
+      victim: damagePoints?.victim.length,
     }),
-    [points],
+    [points, damagePoints],
   );
 
-  const scaledPoints = useMemo<Array<[number, number]>>(() => {
+  const scaledPoints = useMemo<Array<[number, number, number?]>>(() => {
     if (!calibration) return [];
     const cal = calibration;
-    return points
+    const selected: (HeatmapPoint | DamagePoint)[] =
+      mode === 'attacker' || mode === 'victim'
+        ? (damagePoints?.[mode] ?? [])
+        : points.filter((point) => point.kind === mode);
+    return selected
       .filter((p) => {
         if (p.x === 0 && p.y === 0) return false;
-        if (p.kind !== mode) return false;
         if (sideFilter !== 'all' && p.side !== sideFilter) return false;
-        if (mode === 'grenade' && !matchesGrenadeFilter(p.grenadeType, grenadeFilter)) return false;
+        if (
+          'kind' in p &&
+          p.kind === 'grenade' &&
+          !matchesGrenadeFilter(p.grenadeType, grenadeFilter)
+        )
+          return false;
         if (selectedSteamIds.size > 0 && p.steamId64 && !selectedSteamIds.has(p.steamId64))
           return false;
-        if (dualLevel && levelAt(p.z, cal) !== level) return false;
+        if (dualLevel && (p.z == null || levelAt(p.z, cal) !== level)) return false;
         return true;
       })
       .flatMap((p) => {
         const radar = worldToRadar(p, cal);
         if (radar.outOfBounds) return [];
+        const weight = 'healthDamage' in p ? p.healthDamage / 100 : 1;
         return [
-          [(radar.x / cal.radarSize) * CANVAS_SIZE, (radar.y / cal.radarSize) * CANVAS_SIZE] as [
-            number,
-            number,
-          ],
+          [
+            (radar.x / cal.radarSize) * CANVAS_SIZE,
+            (radar.y / cal.radarSize) * CANVAS_SIZE,
+            weight,
+          ] as [number, number, number],
         ];
       });
-  }, [points, mode, sideFilter, grenadeFilter, selectedSteamIds, calibration, dualLevel, level]);
+  }, [
+    points,
+    damagePoints,
+    mode,
+    sideFilter,
+    grenadeFilter,
+    selectedSteamIds,
+    calibration,
+    dualLevel,
+    level,
+  ]);
 
   // Per-point stamp alpha following CS Demo Manager's approach: target ~10 overlapping
   // events to fully saturate a spot. Floor at 0.1 so isolated events are faintly visible.
@@ -253,18 +208,20 @@ export function HeatmapCanvas({
       {/* ── Filter toolbar (outside the radar image) ── */}
       <div className="dak-heatmap-filters">
         <div className="dak-heatmap-controls" role="radiogroup" aria-label="热力图类型">
-          {(Object.keys(MODE_LABELS) as HeatmapMode[]).map((kind) => (
-            <button
-              key={kind}
-              type="button"
-              role="radio"
-              aria-checked={mode === kind}
-              className={mode === kind ? 'dak-mode dak-mode-active' : 'dak-mode'}
-              onClick={() => setMode(kind)}
-            >
-              {MODE_LABELS[kind]} <span>{counts[kind]}</span>
-            </button>
-          ))}
+          {(Object.keys(MODE_LABELS) as HeatmapMode[])
+            .filter((kind) => counts[kind] != null)
+            .map((kind) => (
+              <button
+                key={kind}
+                type="button"
+                role="radio"
+                aria-checked={mode === kind}
+                className={mode === kind ? 'dak-mode dak-mode-active' : 'dak-mode'}
+                onClick={() => setMode(kind)}
+              >
+                {MODE_LABELS[kind]} <span>{counts[kind]}</span>
+              </button>
+            ))}
           {dualLevel && (
             <div className="dak-heatmap-side-filter" role="radiogroup" aria-label="地图层级">
               {(['upper', 'lower'] as const).map((nextLevel) => (
@@ -367,6 +324,7 @@ export function HeatmapCanvas({
           <span>
             <i style={{ background: LEGEND_COLORS[mode] }} />
             {MODE_LABELS[mode]}
+            {(mode === 'attacker' || mode === 'victim') && ' · 敌方有效 HP 加权'}
             {scaledPoints.length > 0 && <small> · {scaledPoints.length} 个事件</small>}
           </span>
           <span className="dak-heatmap-legend-scale">

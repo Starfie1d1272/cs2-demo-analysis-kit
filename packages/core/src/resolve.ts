@@ -1,4 +1,11 @@
-import type { DemoPackage, PackagePlayer, PackageRound, Side, TeamKey } from '@cs2dak/contract';
+import {
+  createPlayerRoundIndex,
+  type DemoPackage,
+  type PackagePlayer,
+  type PackageRound,
+  type Side,
+  type TeamKey,
+} from '@cs2dak/contract';
 
 /**
  * v3 基础设施：playerIndex → player 解析与 per-round side 推导。
@@ -25,28 +32,24 @@ export function createPlayerResolver(
   players: readonly PackagePlayer[],
   rounds: readonly PackageRound[],
 ): PlayerResolver {
-  const steamIdToIndex = new Map<string, number>();
-  players.forEach((p, i) => {
-    if (!steamIdToIndex.has(p.steamId64)) steamIdToIndex.set(p.steamId64, i);
-  });
-  const roundByNumber = new Map<number, PackageRound>();
-  for (const r of rounds) roundByNumber.set(r.roundNumber, r);
+  return adaptPlayerRoundIndex(players, createPlayerRoundIndex(players, rounds));
+}
 
-  const requireRound = (roundNumber: number): PackageRound => {
-    const round = roundByNumber.get(roundNumber);
-    if (!round) throw new Error(`Unknown roundNumber ${roundNumber}`);
-    return round;
-  };
-
-  const byIndex = (index: number): PackagePlayer => {
-    const player = players[index];
-    if (!player) throw new Error(`playerIndex ${index} out of range (players=${players.length})`);
+export function adaptPlayerRoundIndex(
+  players: readonly PackagePlayer[],
+  index: ReturnType<typeof createPlayerRoundIndex>,
+): PlayerResolver {
+  const byIndex = (playerIndex: number): PackagePlayer => {
+    const player = index.player(playerIndex);
+    if (!player)
+      throw new Error(`playerIndex ${playerIndex} out of range (players=${players.length})`);
     return player;
   };
 
   const teamSideOf = (teamKey: TeamKey, roundNumber: number): Side => {
-    const round = requireRound(roundNumber);
-    return teamKey === 'teamA' ? round.teamASide : round.teamBSide;
+    const side = index.teamSideOf(teamKey, roundNumber);
+    if (side === undefined) throw new Error(`Unknown roundNumber ${roundNumber}`);
+    return side;
   };
 
   const byIndexOrNull = (index: number | null | undefined): PackagePlayer | null =>
@@ -56,7 +59,7 @@ export function createPlayerResolver(
     players,
     byIndex,
     byIndexOrNull,
-    indexOfSteamId: (steamId64) => steamIdToIndex.get(steamId64) ?? null,
+    indexOfSteamId: (steamId64) => index.indexOfSteamId(steamId64) ?? null,
     steamIdOf: (index) => byIndexOrNull(index)?.steamId64 ?? '',
     nameByIndex: (index) => byIndexOrNull(index)?.name ?? null,
     sideOf: (playerIndex, roundNumber) => teamSideOf(byIndex(playerIndex).teamKey, roundNumber),

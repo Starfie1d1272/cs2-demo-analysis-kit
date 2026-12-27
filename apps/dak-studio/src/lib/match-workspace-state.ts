@@ -65,7 +65,7 @@ export interface MatchWorkspaceState {
     selectedRoundNumber: number | null;
     showAllEvents: boolean;
   };
-  mapLayer: 'death' | 'kill' | 'grenade';
+  mapLayer: 'death' | 'kill' | 'grenade' | 'attacker' | 'victim';
   replay: ReplayViewState | null;
 }
 /** 证据目标必须有可播放的帧，不能让普通初始化的首回合回退冒充目标。 */
@@ -136,9 +136,11 @@ export function normalizeMatchWorkspaceState(
   const layers = model.map.modes.filter(
     (m) => m.key === 'death' || m.key === 'kill' || m.key === 'grenade',
   );
-  const mapLayer = layers.some((m) => m.key === state.mapLayer)
-    ? state.mapLayer
-    : ((layers[0]?.key as MatchWorkspaceState['mapLayer'] | undefined) ?? 'death');
+  const damageLayer = state.mapLayer === 'attacker' || state.mapLayer === 'victim';
+  const mapLayer =
+    (damageLayer && model.replay.available) || layers.some((m) => m.key === state.mapLayer)
+      ? state.mapLayer
+      : ((layers[0]?.key as MatchWorkspaceState['mapLayer'] | undefined) ?? 'death');
   return {
     ...state,
     reviewPlayerSteamId64,

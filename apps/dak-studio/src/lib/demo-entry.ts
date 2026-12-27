@@ -1,5 +1,6 @@
+import type { QaIssue } from '@cs2dak/contract';
 import type { DemoMeta } from './demo-meta';
-import type { BuiltWith } from './analysis-manifest';
+import { isAnalysisStale, type BuiltWith } from './analysis-manifest';
 
 export interface StudioDemoEntry {
   id: string;
@@ -15,6 +16,8 @@ export interface StudioDemoEntry {
   sourceDemPath?: string | null;
   /** 榨 facts 时所用的 facts revision（AnalysisManifest）；缺失=历史条目，视为旧口径。 */
   builtWith?: BuiltWith;
+  /** ZIP retained for replay; no round-result-dependent facts were committed. */
+  analysisRestriction?: QaIssue[];
   /** Changes whenever the stored ZIP is replaced. */
   sourceRevision?: string;
   /** A commit interrupted while its derived rows or source ZIP were being written. */
@@ -22,6 +25,16 @@ export interface StudioDemoEntry {
   /** 原始 v3 ZIP 字节数（导入时记录）；用于资产占用统计，免去读全部 blob。 */
   sizeBytes?: number;
   meta: DemoMeta;
+}
+
+/** An entry is safe for round-result-derived facts only under the current semantics. */
+export function hasCurrentAnalysis(entry: StudioDemoEntry): boolean {
+  return !entry.pendingCommit && !entry.analysisRestriction && !isAnalysisStale(entry.builtWith);
+}
+
+export function withoutMatchScore(entry: StudioDemoEntry): StudioDemoEntry {
+  if (entry.meta.teamAScore == null && entry.meta.teamBScore == null) return entry;
+  return { ...entry, meta: { ...entry.meta, teamAScore: null, teamBScore: null } };
 }
 
 /** Local projection identity; historical noncolliding filenames retain their original key. */
@@ -48,7 +61,7 @@ export function formatMatchLabel(entry: StudioDemoEntry): string {
   return [
     entry.meta.mapName,
     date,
-    `${entry.meta.teamAName} ${entry.meta.teamAScore}:${entry.meta.teamBScore} ${entry.meta.teamBName}`,
+    `${entry.meta.teamAName} ${entry.meta.teamAScore ?? '—'}:${entry.meta.teamBScore ?? '—'} ${entry.meta.teamBName}`,
   ]
     .filter(Boolean)
     .join(' · ');

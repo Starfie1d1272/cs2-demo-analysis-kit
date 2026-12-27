@@ -18,6 +18,7 @@
   "dependencies": {
     "@cs2-toolkit/assets": "1.0.0",
     "@cs2-toolkit/game-data": "1.0.0",
+    "@cs2-toolkit/replay": "0.1.0",
     "@cs2dak/analytics": "workspace:*",
     "@cs2dak/cohort": "workspace:*",
     "@cs2dak/contract": "workspace:*",

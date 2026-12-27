@@ -8,6 +8,7 @@ import {
   CORE_SEMANTIC_PROFILE,
   demoSourceAvailability,
   richKillDiagnostics,
+  roundResultIssues,
   extractTournamentSourceFacts,
   projectTournamentMapFacts,
   type PlayerPerformanceAggregate,
@@ -586,6 +587,12 @@ export function buildRivalHubDemoEvidenceV1(
   if (!demoSha256 || !/^[a-f0-9]{64}$/.test(demoSha256)) {
     throw new Error('DemoPackage manifest.demo.hash 必须提供有效的 64 位小写 SHA-256');
   }
+  const resultIssues = roundResultIssues(pkg);
+  if (resultIssues.length)
+    throw new RivalHubEvidenceQaError(
+      resultIssues,
+      pkg.players.map((player) => player.name),
+    );
   const performanceFacts = buildPlayerRoundPerformanceFacts(pkg);
   const performanceBySteamId = aggregatePlayerRoundPerformanceFacts(performanceFacts);
   const playerMaps = projectPlayerMaps(pkg, identities, performanceBySteamId);

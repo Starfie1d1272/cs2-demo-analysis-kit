@@ -8,6 +8,7 @@ import type { TeamMapRoleMatrix } from '@cs2dak/tactics';
 import {
   aggregatePlayerRoundPerformanceFacts,
   buildPlayerRoundPerformanceFacts,
+  assertTrustedRoundResults,
   type PlayerRoundPerformanceFacts,
 } from '@cs2dak/core';
 
@@ -68,6 +69,7 @@ function averageNullable(values: Array<number | null | undefined>): number | nul
 
 export function extractTeamComparisonFacts(input: TeamComparisonInput): TeamComparisonFacts {
   const { pkg } = input;
+  assertTrustedRoundResults(pkg);
   const performanceFacts = input.performanceFacts ?? buildPlayerRoundPerformanceFacts(pkg);
   const performanceBySteamId = aggregatePlayerRoundPerformanceFacts(performanceFacts);
   return {

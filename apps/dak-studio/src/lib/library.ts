@@ -33,7 +33,12 @@ import { currentBuiltWith, isAnalysisStale } from './analysis-manifest';
  *   DemoPackage 只在比赛工作台/逐场证据需要时从 ZIP 懒加载。
  */
 
-import { matchIdForEntry, type StudioDemoEntry } from './demo-entry';
+import {
+  hasCurrentAnalysis,
+  matchIdForEntry,
+  withoutMatchScore,
+  type StudioDemoEntry,
+} from './demo-entry';
 
 function loadDemoPackageFromZip(
   buffer: ArrayBuffer,
@@ -84,6 +89,7 @@ function normalizeEntry(entry: StudioDemoEntry): StudioDemoEntry {
     tags: entry.tags ?? [],
     sourceDemPath: entry.sourceDemPath ?? null,
     builtWith: entry.builtWith,
+    analysisRestriction: entry.analysisRestriction,
     sourceRevision: entry.sourceRevision,
     pendingCommit: entry.pendingCommit,
     sizeBytes: entry.sizeBytes,
@@ -93,6 +99,12 @@ function normalizeEntry(entry: StudioDemoEntry): StudioDemoEntry {
       matchDate: entry.meta.matchDate ?? null,
     },
   };
+}
+
+/** Hide unclassified historical result metadata without rewriting the stored ZIP or entry. */
+function entryForDirectory(entry: StudioDemoEntry): StudioDemoEntry {
+  const normalized = normalizeEntry(entry);
+  return hasCurrentAnalysis(normalized) ? normalized : withoutMatchScore(normalized);
 }
 
 function addToIdentityIndex(index: DemoIdentityIndex, entry: StudioDemoEntry): void {
@@ -202,7 +214,7 @@ export async function backfillDemoIdentities(): Promise<{
   const generation = identityIndexGeneration;
   const index = await buildDemoIdentityIndex();
   if (generation === identityIndexGeneration) identityIndex = index;
-  const entries = (await demoMeta.getAll<StudioDemoEntry>()).map(normalizeEntry);
+  const entries = (await demoMeta.getAll<StudioDemoEntry>()).map(entryForDirectory);
   return {
     entries,
     backfilled: missingBefore - entries.filter((entry) => !entry.demoSha256).length,
@@ -284,7 +296,11 @@ async function importOnMainThread(
     loadStudioCalloutGrid(pkg.match.mapName),
   ]);
   const data = buildMatchRecords(pkg, { matchId, visibilityFor, calloutGrid });
-  return { meta: metaFromPackage(pkg), data, sourceFormatVersion: pkg.manifest.schemaVersion };
+  return {
+    meta: metaFromPackage(pkg, !!data.analysisRestriction),
+    data,
+    sourceFormatVersion: pkg.manifest.schemaVersion,
+  };
 }
 
 async function sha256Hex(buffer: ArrayBuffer): Promise<string> {
@@ -643,7 +659,7 @@ export function radarFieldInWorker(
 export async function listDemoEntries(): Promise<StudioDemoEntry[]> {
   await isolateLegacyProjectionAliases();
   const records = await demoMeta.getAll<StudioDemoEntry>();
-  return records.map(normalizeEntry).sort((a, b) => b.importedAt - a.importedAt);
+  return records.map(entryForDirectory).sort((a, b) => b.importedAt - a.importedAt);
 }
 
 export interface ImportResult {
@@ -950,6 +966,7 @@ async function importDemoFileUnlocked(
   if (
     existing &&
     !forceReanalyze &&
+    !existing.analysisRestriction &&
     !isFactsStale(existing) &&
     (await hasPersistedFacts(existing))
   ) {
@@ -1002,6 +1019,7 @@ async function importDemoFileUnlocked(
     tags: normalizeTags([...(existing?.tags ?? []), ...tags]),
     sourceDemPath: preservedSourceDemPath,
     builtWith: currentBuiltWith(sourceFormatVersion),
+    analysisRestriction: data.analysisRestriction,
     sizeBytes: file.size,
     meta: { ...pkgMeta, matchDate: preservedMatchDate },
   });
@@ -1027,7 +1045,7 @@ async function importDemoFileUnlocked(
   );
   return {
     entry: committedEntry,
-    duplicate: Boolean(existing),
+    duplicate: Boolean(existing && !existing.analysisRestriction),
     replaced: Boolean(replacement && replacement.id !== persistedId),
     replacedId: replacement?.id,
   };
@@ -1227,7 +1245,7 @@ export async function rebuildFactsFromZip(id: string): Promise<StudioDemoEntry |
     );
   }
 
-  const { data, sourceFormatVersion } = result;
+  const { data, sourceFormatVersion, meta: pkgMeta } = result;
 
   return withImportLocks([`entry:${id}`, `match:${matchId}`, `zip:${sourceHash}`], () =>
     withLibraryCommit(commitKeys(source), async () => {
@@ -1264,6 +1282,12 @@ export async function rebuildFactsFromZip(id: string): Promise<StudioDemoEntry |
               const next = {
                 ...latest,
                 builtWith: currentBuiltWith(sourceFormatVersion),
+                analysisRestriction: data.analysisRestriction,
+                meta: {
+                  ...latest.meta,
+                  teamAScore: pkgMeta.teamAScore,
+                  teamBScore: pkgMeta.teamBScore,
+                },
                 pendingCommit: undefined,
               };
               if (

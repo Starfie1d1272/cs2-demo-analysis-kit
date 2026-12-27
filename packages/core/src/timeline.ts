@@ -1,40 +1,15 @@
+import { assertTrustedRoundResults } from './round-integrity.js';
+import { selectRoundBombLifecycle } from '@cs2dak/contract';
 import type { DemoPackage, EconomyPoint, HeatmapPoint, TimelineFact } from '@cs2dak/contract';
 import { round } from './utils.js';
 import { createResolverFromPackage } from './resolve.js';
 
-export interface RoundBombLifecycle {
-  plant: DemoPackage['bombs'][number];
-  defuseTick: number | null;
-  explodeTick: number | null;
-}
+export type RoundBombLifecycle = NonNullable<ReturnType<typeof selectRoundBombLifecycle>>;
 
-/**
- * Canonical C4 lifecycle matcher for a single round.
- * Sorts bomb events by tick before matching the first plant and its subsequent
- * defuse/explosion. Pass `maxPlantTick` (e.g. `round.endTick`) for in-round
- * tactical consumers so post-round plants are excluded.
- */
-export function selectRoundBombLifecycle(
-  events: readonly DemoPackage['bombs'][number][],
-  maxPlantTick?: number,
-): RoundBombLifecycle | null {
-  const sorted = [...events].sort((a, b) => a.tick - b.tick);
-  const plant = sorted.find(
-    (event) =>
-      event.type === 'planted' && (maxPlantTick === undefined || event.tick <= maxPlantTick),
-  );
-  if (!plant) return null;
-  const resolution = sorted.find(
-    (event) => (event.type === 'defused' || event.type === 'exploded') && event.tick >= plant.tick,
-  );
-  return {
-    plant,
-    defuseTick: resolution?.type === 'defused' ? resolution.tick : null,
-    explodeTick: resolution?.type === 'exploded' ? resolution.tick : null,
-  };
-}
+export { selectRoundBombLifecycle };
 
 export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
+  assertTrustedRoundResults(pkg);
   const resolver = createResolverFromPackage(pkg);
   const roundsByNumber = new Map(pkg.rounds.map((row) => [row.roundNumber, row]));
   const tickrate =
@@ -122,6 +97,7 @@ export function buildTimeline(pkg: DemoPackage): TimelineFact[] {
 }
 
 export function buildEconomy(pkg: DemoPackage): EconomyPoint[] {
+  assertTrustedRoundResults(pkg);
   const resolver = createResolverFromPackage(pkg);
   return pkg.rounds.map((roundRow) => {
     const rows = pkg.playerEconomies.filter((row) => row.roundNumber === roundRow.roundNumber);

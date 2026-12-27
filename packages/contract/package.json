@@ -16,7 +16,7 @@
     }
   },
   "dependencies": {
-    "cs2-demo-format": "6.1.0",
+    "cs2-demo-format": "6.2.0",
     "zod": "^4.6.7"
   },
   "files": [

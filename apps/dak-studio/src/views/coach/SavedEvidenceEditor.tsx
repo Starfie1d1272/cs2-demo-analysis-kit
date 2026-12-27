@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { matchIdForEntry, type StudioDemoEntry } from '../../lib/demo-entry';
+import { hasCurrentAnalysis, matchIdForEntry, type StudioDemoEntry } from '../../lib/demo-entry';
 import {
   assertAnalysisGeneration,
   getAnalysisDataSnapshot,
@@ -35,8 +35,17 @@ export function SavedEvidenceEditor({
   const [roundError, setRoundError] = useState<string | null>(null);
   const [loadingRounds, setLoadingRounds] = useState(false);
   const [retry, setRetry] = useState(0);
+  const entry = entries.find((item) => item.id === entryId);
+  const canUseEntry = !!entry && hasCurrentAnalysis(entry);
   useEffect(() => {
-    if (!entryId || analysis.status !== 'ready') return;
+    if (!canUseEntry) {
+      setRounds(null);
+      setRound('');
+      setRoundError(null);
+      setLoadingRounds(false);
+      return;
+    }
+    if (analysis.status !== 'ready') return;
     let cancelled = false;
     setRounds(null);
     setRound('');
@@ -69,9 +78,9 @@ export function SavedEvidenceEditor({
     return () => {
       cancelled = true;
     };
-  }, [entryId, retry, analysis.generation, analysis.status]);
-  const entry = entries.find((item) => item.id === entryId);
+  }, [entryId, canUseEntry, retry, analysis.generation, analysis.status]);
   const availableRounds =
+    canUseEntry &&
     analysis.status === 'ready' &&
     rounds?.generation === analysis.generation &&
     rounds.entryId === entryId
@@ -91,7 +100,7 @@ export function SavedEvidenceEditor({
             onChange={(e) => setEntryId(e.target.value)}
           >
             <option value="">请选择</option>
-            {entries.map((item) => (
+            {entries.filter(hasCurrentAnalysis).map((item) => (
               <option key={item.id} value={item.id}>
                 {item.fileName} · {item.meta.mapName}
               </option>

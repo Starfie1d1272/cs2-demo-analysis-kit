@@ -529,7 +529,7 @@ export function LibraryView({
                     <div className="stu-matchup">
                       <span>{entry.meta.teamAName}</span>
                       <b>
-                        {entry.meta.teamAScore} : {entry.meta.teamBScore}
+                        {entry.meta.teamAScore ?? '—'} : {entry.meta.teamBScore ?? '—'}
                       </b>
                       <span>{entry.meta.teamBName}</span>
                       {entry.tags.map((tag) => (
@@ -537,6 +537,9 @@ export function LibraryView({
                           #{tag}
                         </span>
                       ))}
+                      {entry.analysisRestriction && (
+                        <span className="stu-tag stu-tag-warn">仅回放，重新导出后分析</span>
+                      )}
                       {isFactsStale(entry) && (
                         <span
                           className="stu-tag stu-tag-warn"

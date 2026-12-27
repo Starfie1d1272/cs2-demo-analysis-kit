@@ -8,10 +8,10 @@ import type {
 import { displayWeaponName } from '@cs2dak/presentation/weapons';
 import { deriveReplayClock, replayEndTick } from '@cs2dak/presentation/replay-clock';
 import { getMapDefinition } from '@cs2dak/maps/calibration';
+import { getItem, getLatestSnapshot } from '@cs2-toolkit/game-data';
 import {
   createRadarMapInfo,
   createUrlRadarAssetBinding,
-  ReplaySampler,
   type RadarAssetProvider,
   type RadarDiagnostic,
   type RadarMapInfo,
@@ -31,12 +31,16 @@ import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useReplayPlaybackClock } from '../replay/replay-playback-clock';
 import {
-  buildRadarReplayTimeline,
+  createReplaySampler,
+  replayFrameIndex,
   replayTickrate,
   selectActiveGroundDefusers,
-} from '../replay/timeline-adapter';
+  tickToTimeMs,
+} from '@cs2-toolkit/replay';
 import { KillFeed } from './KillFeed';
 import { Panel } from './Panel';
+
+const TEAM_COLORS = { teamA: '#ff7a21', teamB: '#49b6ff' };
 
 export const DAK_REPLAY_THEME: RadarThemeInput = {
   layout: 'clean',
@@ -112,7 +116,12 @@ export function ReplayViewer({
   const playing = normalized?.playing ?? false;
   const speed = normalized?.speed ?? 1;
   const layers = normalized?.layers ?? { trace: false, killLines: true, grenades: true };
-  const tickrate = replayTickrate(replay.tickrate);
+  const tickrate = replayTickrate(round?.tickrate ?? replay.tickrate);
+  // Legacy sessions without an identity must not share a boundary after a source switch.
+  const sourceId = useMemo(
+    () => round?.sourceId ?? (replay.matchId?.trim() || `local:${crypto.randomUUID()}`),
+    [round?.sourceId, replay],
+  );
   const update = (patch: Partial<ReplayViewState>) => {
     if (normalized)
       onStateChange(normalizeReplayViewState(replay, viewMap, { ...normalized, ...patch }));
@@ -162,20 +171,21 @@ export function ReplayViewer({
   const effectiveProvider = hostAssets ? assetProvider : urlBinding?.provider;
   const effectiveVerifiedAssets = hostAssets ?? urlBinding?.verifiedAssets;
 
-  const timeline = useMemo(
+  const sampler = useMemo(
     () =>
-      round
-        ? buildRadarReplayTimeline({
-            replay,
+      round && mapDef
+        ? createReplaySampler({
+            sourceId,
+            tickrate,
             round,
-            map: { name: map.name, assetRevision: map.assetRevision },
+            map: mapDef,
+            teamColors: TEAM_COLORS,
             mapInfo: effectiveMapInfo ?? undefined,
             playerNumbers,
           })
         : null,
-    [round, replay, map.name, map.assetRevision, effectiveMapInfo, playerNumbers],
+    [round, sourceId, tickrate, mapDef, effectiveMapInfo, playerNumbers],
   );
-  const sampler = useMemo(() => (timeline ? new ReplaySampler(timeline) : null), [timeline]);
   const sampleOptions = useMemo(
     () => ({
       showGrenades: layers.grenades,
@@ -183,14 +193,11 @@ export function ReplayViewer({
     }),
     [layers.grenades],
   );
-  const { renderSource, seek } = useReplayPlaybackClock(
-    round,
-    tickrate,
-    sampler,
-    normalized,
-    onStateChange,
-    sampleOptions,
-  );
+  const {
+    renderSource,
+    seek,
+    currentTick: playbackTick,
+  } = useReplayPlaybackClock(round, tickrate, sampler, normalized, onStateChange, sampleOptions);
   const endTick = round ? replayEndTick(round) : 0;
 
   // 2D 时间轴锚点：首杀 / 每次击杀 / 下包拆包（freeze end = 起点本身）
@@ -208,6 +215,16 @@ export function ReplayViewer({
       list.push({ tick: round.bomb.plantTick, kind: 'bomb', label: '下包' });
       if (round.bomb.defuseTick != null)
         list.push({ tick: round.bomb.defuseTick, kind: 'defuse', label: '拆包' });
+    }
+    for (const event of round.bombEvents ?? []) {
+      if (event.type === 'plant_abort' || event.type === 'defuse_abort') {
+        const plant = event.type === 'plant_abort';
+        list.push({
+          tick: event.tick,
+          kind: plant ? 'bomb' : 'defuse',
+          label: plant ? '取消下包' : '取消拆包',
+        });
+      }
     }
     return list.filter((a) => a.tick >= round.startTick && a.tick <= endTick);
   }, [round, endTick]);
@@ -227,11 +244,13 @@ export function ReplayViewer({
   }
 
   const currentTick = normalized?.tick ?? round.startTick;
-  const dataFrameIndex = Math.min(
-    Math.floor((currentTick - round.startTick) / round.tickStep),
-    round.frameCount - 1,
-  );
+  // normalizeReplayViewState excludes empty rounds and clamps to the observed range.
+  const dataFrameIndex = replayFrameIndex(round, currentTick)!;
   const replayClock = deriveReplayClock(round, currentTick, tickrate);
+  // C4 can change hands between observations. Use the same event-aware sampler as the radar.
+  const carrierId = sampler
+    ?.sample(tickToTimeMs(currentTick, round.startTick, tickrate), { showGrenades: false })
+    .players.find((player) => player.bombCarrier)?.sourcePlayerId;
   const currentPlayers = round.players.flatMap((player) => {
     const frame = player.frames[dataFrameIndex];
     return frame ? [{ player, frame }] : [];
@@ -240,8 +259,8 @@ export function ReplayViewer({
   const statusMessage = radarStatusMessage(status, diagnostic);
 
   const multiLayer = (effectiveMapInfo?.layers.length ?? 0) > 1;
-  const projectWorldPoint = (x: number, y: number, z: number) => {
-    if (!effectiveMapInfo || !mapDef) return null;
+  const projectWorldPoint = (x: number, y: number, z: number | null | undefined) => {
+    if (!effectiveMapInfo || !mapDef || (multiLayer && z == null)) return null;
     const normalizedPoint = worldToNormalized({ x, y }, effectiveMapInfo.calibration);
     if (
       normalizedPoint.x < 0 ||
@@ -251,7 +270,7 @@ export function ReplayViewer({
     ) {
       return null;
     }
-    const layer = multiLayer ? classifyMapLayer(z, mapDef.calibration) : 'single';
+    const layer = multiLayer && z != null ? classifyMapLayer(z, mapDef.calibration) : 'single';
     const placement = resolveRadarCanvasPlacement(
       effectiveMapInfo.mapId,
       layer,
@@ -298,53 +317,72 @@ export function ReplayViewer({
       </div>
       <div className="dak-frame-player-list">
         {team.rows.map(({ player, frame }) => {
-          // 装备严格跟随逐帧数据：道具丢出后即消失，捡/传枪后主武器即替换（不回退到开局 loadout）
-          const heldUtility =
-            frame.grenades.length > 0
-              ? heldUtilityLabel({
-                  ...player.loadout,
-                  grenadeCount: frame.grenades.length,
-                  grenades: frame.grenades,
-                })
-              : null;
-          const heldGun = frame.weapon && isGunWeapon(frame.weapon) ? frame.weapon : null;
-          // frame.weapon 是武器原始 key，loadout 可能存展示名；统一到展示名空间再比较与渲染，避免误判「捡枪」并显示原始 key。
+          // Pre-extraction sessions populated hasHelmet from buy-time equipment.
+          const helmet = round.sourceId ? frame.hasHelmet : null;
+          const heldUtility = frame.grenades?.length ? heldUtilityLabel(frame.grenades) : null;
+          const posture = [
+            frame.isScoped && '开镜',
+            frame.isWalking && '静步',
+            frame.isAirborne && '腾空',
+            frame.isDucking && '蹲伏',
+            frame.isInReload && '换弹',
+          ]
+            .filter(Boolean)
+            .join(' ');
+          const weapon = frame.weaponKey === undefined ? frame.weapon : frame.weaponKey;
+          const heldGun = weapon && isGunWeapon(weapon) ? weapon : null;
+          // Compare display names after classifying the observed weapon key.
           const heldGunLabel = heldGun ? displayWeaponName(heldGun) : null;
-          const primaryLabel = primaryLoadoutLabel(player.loadout);
-          const secondaryLabel = player.loadout.secondaryWeapon
-            ? displayWeaponName(player.loadout.secondaryWeapon)
-            : null;
-          const pickedUp =
+          const primaryLabel = loadoutLabel(player.loadout?.primaryWeapon);
+          const secondaryLabel = loadoutLabel(player.loadout?.secondaryWeapon);
+          const changedGun =
+            (primaryLabel != null || secondaryLabel != null) &&
             heldGunLabel != null &&
             heldGunLabel !== primaryLabel &&
             heldGunLabel !== secondaryLabel;
-          const primary = pickedUp ? heldGunLabel : primaryLabel;
+          const primary = changedGun
+            ? heldGunLabel
+            : (primaryLabel ?? secondaryLabel ?? heldGunLabel ?? '—');
           return (
             <div
               className={`dak-frame-player-row${!frame.alive ? ' dak-frame-player-row-dead' : ''}`}
               key={player.steamId64}
             >
               <span className="dak-frame-player-num">{playerNumbers[player.steamId64] ?? '?'}</span>
-              <span className="dak-frame-player-name">{player.name}</span>
+              <span className="dak-frame-player-name" title={player.crosshairCode ?? undefined}>
+                {player.name}
+              </span>
               {frame.alive ? (
                 <small className="dak-frame-loadout">
                   <span className="dak-frame-primary">
                     {primary}
-                    {pickedUp ? '*' : ''}
+                    {changedGun && <span title="与冻结期装备不同">*</span>}
                   </span>
-                  {player.loadout.primaryWeapon && secondaryLabel && !pickedUp && (
+                  {player.loadout?.primaryWeapon && secondaryLabel && !changedGun && (
                     <span>{secondaryLabel}</span>
                   )}
+                  {heldGun && frame.ammo != null && frame.ammo >= 0 && (
+                    <span title={heldGunLabel ?? undefined}>弹 {frame.ammo}</span>
+                  )}
+                  {posture && <span>{posture}</span>}
                   {heldUtility && <span>{heldUtility}</span>}
-                  {frame.armor > 0 && <span>{frame.hasHelmet ? '全甲' : '半甲'}</span>}
+                  {frame.armor != null && frame.armor > 0 && (
+                    <span>{helmet == null ? '护甲' : helmet ? '全甲' : '半甲'}</span>
+                  )}
                   {frame.hasDefuseKit && <span>kit</span>}
-                  {frame.hasBomb && <span>C4</span>}
-                  {frame.flashed && <span>白 {frame.flashRemainingSeconds.toFixed(1)}s</span>}
+                  {(sampler ? carrierId === player.steamId64 : frame.hasBomb) && <span>C4</span>}
+                  {frame.flashed && (
+                    <span>
+                      白
+                      {frame.flashRemainingSeconds != null &&
+                        ` ${frame.flashRemainingSeconds.toFixed(1)}s`}
+                    </span>
+                  )}
                 </small>
               ) : (
                 <small className="dak-frame-weapon">阵亡</small>
               )}
-              {renderHpArmor(frame)}
+              {renderHpArmor(frame, helmet)}
             </div>
           );
         })}
@@ -393,7 +431,7 @@ export function ReplayViewer({
           <button
             className="dak-play-button"
             type="button"
-            onClick={() => update({ playing: !playing })}
+            onClick={() => (playing ? seekTick(playbackTick()) : update({ playing: true }))}
             aria-label={playing ? '暂停' : '播放'}
           >
             {playing ? <Pause size={18} /> : <Play size={18} />}
@@ -458,7 +496,7 @@ export function ReplayViewer({
             <span>
               帧 {dataFrameIndex + 1}/{round.frameCount}
             </span>
-            <span>{replay.sampleRate ?? 0} Hz</span>
+            <span>{replay.sampleRate ?? '—'} Hz</span>
             {map.assetStatus === 'Reference' && (
               <span title={map.assetRevision ? `参考底图快照：${map.assetRevision}` : '参考底图'}>
                 参考底图
@@ -585,8 +623,8 @@ export function ReplayViewer({
                       return null;
                     if (currentTick < kill.tick || currentTick > kill.tick + 3 * tickrate)
                       return null;
-                    const from = projectWorldPoint(kill.killerX, kill.killerY, kill.killerZ ?? 0);
-                    const to = projectWorldPoint(kill.victimX, kill.victimY, kill.victimZ ?? 0);
+                    const from = projectWorldPoint(kill.killerX, kill.killerY, kill.killerZ);
+                    const to = projectWorldPoint(kill.victimX, kill.victimY, kill.victimZ);
                     if (!from || !to) return null;
                     return (
                       <g key={i}>
@@ -602,10 +640,11 @@ export function ReplayViewer({
                     );
                   })}
                 {activeGroundDefusers.map((gd, gdIdx) => {
-                  const pos = projectWorldPoint(gd.x, gd.y, gd.z ?? 0);
+                  const pos = projectWorldPoint(gd.x, gd.y, gd.z);
                   if (!pos) return null;
                   return (
                     <g key={`gd-${gdIdx}`} className="dak-replay-ground-defuser">
+                      <title>根据阵亡与拾取推断的拆弹器</title>
                       <rect
                         x={pos.x - 14}
                         y={pos.y - 8}
@@ -626,7 +665,7 @@ export function ReplayViewer({
                         fontWeight={800}
                         fontFamily="Inter, sans-serif"
                       >
-                        kit
+                        kit?
                       </text>
                     </g>
                   );
@@ -643,10 +682,19 @@ export function ReplayViewer({
 }
 
 /** 渲染 HP 条 + 护甲底色（HP 条盖在护甲层上；护甲层满宽时可区分全甲 vs 半甲）。 */
-function renderHpArmor(frame: WorkspaceReplayFrame) {
-  const fullArmor = frame.hasHelmet && frame.armor >= 100;
+function renderHpArmor(frame: WorkspaceReplayFrame, helmet: WorkspaceReplayFrame['hasHelmet']) {
+  const fullArmor = helmet && frame.armor != null && frame.armor >= 100;
   const armorColor = fullArmor ? 'var(--dak-accent)' : 'var(--dak-accent-b)';
-  const armorLabel = !frame.hasHelmet ? '半甲' : frame.armor >= 100 ? '全甲' : `甲 ${frame.armor}`;
+  const armorLabel =
+    frame.armor == null
+      ? '护甲 —'
+      : frame.armor === 0
+        ? '无甲'
+        : helmet == null
+          ? `甲 ${frame.armor}`
+          : helmet
+            ? '全甲'
+            : '半甲';
   return (
     <div className="dak-hp-bar-wrap" title={`${frame.hp} HP · ${armorLabel}`}>
       <div className="dak-hp-bar-track">
@@ -655,7 +703,7 @@ function renderHpArmor(frame: WorkspaceReplayFrame) {
           style={{ width: `${frame.hp}%`, background: hpBarColor(frame.hp) }}
         />
       </div>
-      {frame.armor > 0 && (
+      {frame.armor != null && frame.armor > 0 && (
         <div
           className="dak-armor-bar"
           style={{ width: `${frame.armor}%`, background: armorColor }}
@@ -671,31 +719,25 @@ function hpBarColor(hp: number): string {
   return 'var(--dak-danger)';
 }
 
-// 刀/各类投掷物/C4 不算枪：用于判定逐帧手持是否应替换主武器显示
+// Only show magazine ammo for an identified firearm, never for utility or C4.
 function isGunWeapon(weapon: string): boolean {
-  if (weapon === 'c4' || weapon === 'taser') return false;
-  if (weapon.includes('knife') || weapon.includes('bayonet') || weapon === 'karambit') return false;
-  if (
-    weapon.includes('grenade') ||
-    weapon === 'flashbang' ||
-    weapon === 'molotov' ||
-    weapon === 'decoy'
-  )
-    return false;
-  return true;
+  if (/^\d+$/.test(weapon)) return false;
+  const item = getItem(getLatestSnapshot(), weapon, 'auto');
+  return (
+    !!item &&
+    ['pistol', 'smg', 'shotgun', 'machinegun', 'rifle', 'sniper_rifle'].includes(item.category)
+  );
 }
 
-function primaryLoadoutLabel(loadout: WorkspaceReplayLoadout): string {
-  const weapon = loadout.primaryWeapon ?? loadout.secondaryWeapon;
-  return weapon ? displayWeaponName(weapon) : '—';
+function loadoutLabel(weapon: string | null | undefined): string | null {
+  if (!weapon) return null;
+  // The economy stream can already contain a display name (e.g. "Glock-18").
+  return getItem(getLatestSnapshot(), weapon, 'auto') ? displayWeaponName(weapon) : weapon;
 }
 
-function heldUtilityLabel(loadout: WorkspaceReplayLoadout): string {
-  if (loadout.grenades.length === 0) {
-    return `道具 x${loadout.grenadeCount}`;
-  }
+function heldUtilityLabel(grenades: WorkspaceReplayLoadout['grenades']): string {
   const counts = new Map<WorkspaceReplayLoadout['grenades'][number], number>();
-  for (const grenade of loadout.grenades) {
+  for (const grenade of grenades) {
     counts.set(grenade, (counts.get(grenade) ?? 0) + 1);
   }
   return [...counts.entries()]

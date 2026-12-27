@@ -16,11 +16,12 @@ export const allowedDependencies = {
   cohort: ['@cs2dak/rating', 'zod'],
   tactics: ['@cs2dak/contract', '@cs2dak/core', '@cs2dak/maps', '@cs2dak/map-assets', 'zod'],
   'demo-io': ['@cs2dak/contract', 'cs2-demo-format', 'jszip'],
-  presentation: ['@cs2dak/maps', '@cs2-toolkit/game-data', 'zod'],
+  presentation: ['@cs2-toolkit/replay', '@cs2dak/maps', '@cs2-toolkit/game-data', 'zod'],
   react: [
     '@cs2dak/presentation',
     '@cs2dak/maps',
     '@cs2-toolkit/radar',
+    '@cs2-toolkit/replay',
     '@cs2-toolkit/game-data',
     'lucide-react',
     'react',
@@ -148,7 +149,8 @@ export function checkImport(
   if ((owner === 'contract' || owner === 'core') && dependency === 'cs2-demo-format') {
     assert.ok(
       specifier === 'cs2-demo-format' ||
-        (owner === 'contract' && specifier === 'cs2-demo-format/consumer'),
+        (owner === 'contract' &&
+          ['cs2-demo-format/consumer', 'cs2-demo-format/model'].includes(specifier)),
       `${file}: facts packages require ZIP-free cs2-demo-format entries, got ${specifier}`,
     );
   }

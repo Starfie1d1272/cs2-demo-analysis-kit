@@ -48,6 +48,7 @@ export function AnalysisScopeEditor({
     });
   };
   const effective = resolveAnalysisCorpus(entries, corpus, events);
+  const eligibleEntries = entries.filter((entry) => !entry.analysisRestriction);
   const maps = [...new Set(entries.map((e) => e.meta.mapName))].sort();
   const tags = [...new Set(entries.flatMap((e) => e.tags))].sort();
   const teams = teamRenameGroups(
@@ -61,6 +62,9 @@ export function AnalysisScopeEditor({
         <strong>
           比赛范围 · {effective.length}/{entries.length} 场
         </strong>
+        {entries.length !== eligibleEntries.length && (
+          <span className="stu-muted">仅回放 {entries.length - eligibleEntries.length} 场</span>
+        )}
         <button
           type="button"
           className="stu-button-sm"
@@ -165,8 +169,8 @@ export function AnalysisScopeEditor({
           清除具体比赛选择
         </button>
         <div className="stu-scope-list">
-          {entries.map((entry) => {
-            const name = `${entry.meta.mapName} · ${displayTeamName(entry.meta.teamAName, teamRenames)} ${entry.meta.teamAScore}:${entry.meta.teamBScore} ${displayTeamName(entry.meta.teamBName, teamRenames)} · ${entryDate(entry) ?? '未知日期'} · ${entry.fileName}`;
+          {eligibleEntries.map((entry) => {
+            const name = `${entry.meta.mapName} · ${displayTeamName(entry.meta.teamAName, teamRenames)} ${entry.meta.teamAScore ?? '—'}:${entry.meta.teamBScore ?? '—'} ${displayTeamName(entry.meta.teamBName, teamRenames)} · ${entryDate(entry) ?? '未知日期'} · ${entry.fileName}`;
             return (
               <div key={entry.id} className="stu-scope-item">
                 <label>
@@ -195,7 +199,7 @@ export function AnalysisScopeEditor({
                   排除
                 </label>
                 {entry.meta.mapName} · {displayTeamName(entry.meta.teamAName, teamRenames)}{' '}
-                {entry.meta.teamAScore}:{entry.meta.teamBScore}{' '}
+                {entry.meta.teamAScore ?? '—'}:{entry.meta.teamBScore ?? '—'}{' '}
                 {displayTeamName(entry.meta.teamBName, teamRenames)} ·{' '}
                 {entryDate(entry) ?? '未知日期'}
               </div>
