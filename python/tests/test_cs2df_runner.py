@@ -1,4 +1,4 @@
-"""Boundary tests for native cs2df 5.x runner."""
+"""Boundary tests for the native cs2df runner."""
 
 from __future__ import annotations
 
@@ -61,10 +61,13 @@ def _clear_verified_cache():
     cs2df_runner._VERIFIED_BINS.clear()
 
 
-def test_rejects_python_4x_binary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = _write_fake_cs2df(tmp_path, version_output="cs2df 4.0.0")
+@pytest.mark.parametrize("version", ["cs2df 4.0.0", "cs2df 7.0.0", "other 6.1.0"])
+def test_rejects_unsupported_binary(
+    version: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = _write_fake_cs2df(tmp_path, version_output=version)
     monkeypatch.setenv("CS2DF_BIN", str(fake))
-    with pytest.raises(RuntimeError, match=r"5\.x"):
+    with pytest.raises(RuntimeError, match=r"5\.x / 6\.x"):
         cs2df_runner.resolve_cs2df_bin()
 
 
@@ -81,12 +84,13 @@ def test_resolves_bundled_meipass_binary(tmp_path: Path, monkeypatch: pytest.Mon
     assert cs2df_runner.resolve_cs2df_bin() == str(bundled)
 
 
+@pytest.mark.parametrize("version", ["cs2df 5.0.1", "cs2df 6.1.0"])
 def test_export_dem_to_zip_streams_progress_and_reads_match(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    version: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = _write_fake_cs2df(
         tmp_path,
-        version_output="cs2df 5.0.0",
+        version_output=version,
         stdout_lines=[
             "  [  0.9%] open demo",
             "  [ 49.5%] replay grid (slowest stage)",

@@ -4,9 +4,9 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Pinned native cs2df release in scripts/fetch-cs2df-bin.mjs",
-      "managerFilePatterns": ["/^scripts\\/fetch-cs2df-bin\\.mjs$/"],
-      "matchStrings": ["const CS2DF_EXACT_VERSION = '(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)';"],
+      "description": "Pinned native cs2df release in python/src/cs2dak/cs2df-native.json",
+      "managerFilePatterns": ["/^python\\/src\\/cs2dak\\/cs2df-native\\.json$/"],
+      "matchStrings": ["\"bundledVersion\"\\s*:\\s*\"(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)\""],
       "datasourceTemplate": "github-releases",
       "depNameTemplate": "Starfie1d1272/cs2-demo-format",
       "extractVersionTemplate": "^v(?<version>.*)$"

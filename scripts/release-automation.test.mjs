@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { checkDesktopReleaseReady, compareSemver, evaluateAutoReleaseDecision } from "./check-desktop-release-ready.mjs";
-import { CS2DF_EXACT_VERSION, CS2DF_RELEASE_TAG } from "./fetch-cs2df-bin.mjs";
+import { CS2DF_EXACT_VERSION, CS2DF_RELEASE_TAG, CS2DF_SUPPORTED_MAJORS } from "./fetch-cs2df-bin.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const VERSION = "1.2.3";
@@ -36,6 +36,7 @@ function makeFixture(t, { drift = null, withChangelog = true } = {}) {
 test("pinned cs2df version is canonical SemVer with a derived release tag", () => {
   assert.match(CS2DF_EXACT_VERSION, /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/);
   assert.equal(CS2DF_RELEASE_TAG, `v${CS2DF_EXACT_VERSION}`);
+  assert.ok(CS2DF_SUPPORTED_MAJORS.includes(Number(CS2DF_EXACT_VERSION.split(".")[0])));
 });
 
 test("compareSemver orders canonical versions and tolerates a v prefix", () => {
@@ -84,9 +85,10 @@ test("auto release decision reuses a tag on the same commit and rejects a moved 
 
 test("renovate custom manager extracts the pinned cs2df version", () => {
   const renovate = JSON.parse(readFileSync(join(repoRoot, "renovate.json"), "utf8"));
+  const manifest = "python/src/cs2dak/cs2df-native.json";
   const manager = renovate.customManagers.find(entry =>
-    entry.managerFilePatterns?.includes("/^scripts\\/fetch-cs2df-bin\\.mjs$/"));
-  assert.ok(manager, "renovate.json must pin scripts/fetch-cs2df-bin.mjs via managerFilePatterns");
+    entry.managerFilePatterns?.some(pattern => new RegExp(pattern.slice(1, -1)).test(manifest)));
+  assert.ok(manager, "renovate.json must pin the native cs2df manifest via managerFilePatterns");
   assert.equal(manager.fileMatch, undefined);
   assert.equal(manager.customType, "regex");
   assert.equal(manager.datasourceTemplate, "github-releases");
@@ -94,13 +96,12 @@ test("renovate custom manager extracts the pinned cs2df version", () => {
   assert.equal(manager.extractVersionTemplate, "^v(?<version>.*)$");
 
   const filePattern = manager.managerFilePatterns[0].replace(/^\/|\/$/g, "");
-  assert.ok(new RegExp(filePattern).test("scripts/fetch-cs2df-bin.mjs"));
   assert.ok(!new RegExp(filePattern).test("scripts/other.mjs"));
 
-  const source = readFileSync(join(repoRoot, "scripts", "fetch-cs2df-bin.mjs"), "utf8");
+  const source = readFileSync(join(repoRoot, manifest), "utf8");
   for (const pattern of manager.matchStrings) {
     const match = source.match(new RegExp(pattern));
-    assert.ok(match, `renovate matchString must match the script source: ${pattern}`);
+    assert.ok(match, `renovate matchString must match the native manifest: ${pattern}`);
     assert.equal(match.groups.currentValue, CS2DF_EXACT_VERSION);
   }
 

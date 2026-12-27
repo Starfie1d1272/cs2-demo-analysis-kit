@@ -8,7 +8,7 @@ IS_WIN = sys.platform.startswith("win")
 ROOT = Path(SPECPATH).resolve()         # python/packaging/
 SRC = (ROOT / ".." / "src").resolve()   # python/src/
 
-datas = []
+datas = [(str(SRC / "cs2dak" / "cs2df-native.json"), "cs2dak")]
 # 显式收集 rivalhub_uploader_web/，不依赖 collect_data_files 的包名解析。
 # collect_data_files 在 uv sync 非 editable 安装时从 site-packages 解析包路径，
 # 如果 wheel 没把 rivalhub_uploader_web/ 打进去（hatchling artifacts 依赖）就会缺文件。

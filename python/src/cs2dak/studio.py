@@ -54,7 +54,7 @@ from cs2dak.credentials import (
     _windows_credential_set,
 )
 from cs2dak.cs2_playback import launch_demo
-from cs2dak.cs2df_runner import export_dem_to_zip
+from cs2dak.cs2df_runner import export_dem_to_zip, resolve_cs2df_bin
 from cs2dak.diagnostics import (
     SafeFormatter,
     export_logs,
@@ -2294,6 +2294,16 @@ def _launch_studio(storage: Path) -> None:
 
 
 def main() -> None:
+    if sys.argv[1:2] == ["--self-check-cs2df"]:
+        if len(sys.argv) != 3:
+            raise SystemExit(2)
+        # Use the real frozen resolver before starting the GUI. Write a file because a
+        # Windows GUI executable may have no stdout handle.
+        os.environ.pop("CS2DF_BIN", None)
+        candidate = Path(resolve_cs2df_bin()).resolve()
+        Path(sys.argv[2]).write_text(str(candidate), encoding="utf-8")
+        return
+
     log_path: Path | None = None
     logging_ready = False
     try:

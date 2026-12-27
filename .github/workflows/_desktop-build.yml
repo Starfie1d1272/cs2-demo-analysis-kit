@@ -118,14 +118,30 @@ jobs:
             root="python/dist/dak-studio-$id"
           fi
           if [[ "$RUNNER_OS" == macOS ]]; then
+            exe="$root/DAK Studio.app/Contents/MacOS/dak-studio"
             frozen="$root/DAK Studio.app/Contents/Frameworks/bin/cs2df"
           else
+            exe="$root/dak-studio/dak-studio.exe"
             frozen="$root/dak-studio/_internal/bin/cs2df.exe"
           fi
-          node --input-type=module - "$frozen" <<'NODE'
+          node --input-type=module - "$exe" "$frozen" <<'NODE'
           import { execFileSync } from 'node:child_process';
+          import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+          import { tmpdir } from 'node:os';
+          import { join } from 'node:path';
           import { CS2DF_EXACT_VERSION } from './scripts/fetch-cs2df-bin.mjs';
-          const frozen = process.argv[2];
+          const [exe, frozen] = process.argv.slice(2);
+          const tmp = mkdtempSync(join(tmpdir(), 'dak-cs2df-check-'));
+          try {
+            const result = join(tmp, 'resolved.txt');
+            execFileSync(exe, ['--self-check-cs2df', result], { timeout: 30_000, windowsHide: true });
+            const resolved = readFileSync(result, 'utf8');
+            if (realpathSync(resolved) !== realpathSync(frozen)) {
+              throw new Error(`Frozen Studio resolved ${resolved}; expected ${frozen}`);
+            }
+          } finally {
+            rmSync(tmp, { recursive: true, force: true });
+          }
           const out = execFileSync(frozen, ['--version'], { encoding: 'utf8' }).trim();
           if (out !== `cs2df ${CS2DF_EXACT_VERSION}`) {
             throw new Error(`Frozen cs2df mismatch at ${frozen}: expected cs2df ${CS2DF_EXACT_VERSION}, got: ${out}`);
