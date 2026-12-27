@@ -3,11 +3,7 @@ import type { DemoPackage, EconomyPoint, HeatmapPoint, TimelineFact } from '@cs2
 import { round } from './utils.js';
 import { createResolverFromPackage } from './resolve.js';
 
-export interface RoundBombLifecycle {
-  plant: DemoPackage['bombs'][number];
-  defuseTick: number | null;
-  explodeTick: number | null;
-}
+export type RoundBombLifecycle = NonNullable<ReturnType<typeof selectRoundBombLifecycle>>;
 
 export { selectRoundBombLifecycle };
 

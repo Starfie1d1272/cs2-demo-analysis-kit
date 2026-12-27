@@ -1,5 +1,6 @@
 import {
   createDemoModel,
+  decodeShotTrack,
   selectRoundBombLifecycle,
   type PackageBomb,
   type ReplaySource,
@@ -159,7 +160,8 @@ export function createReplaySource(pkg: ReplaySource, id?: string) {
         }),
         shots: shots
           ? model.shotTracks(roundNumber).flatMap((raw) => {
-              const track = model.shotTrack(roundNumber, raw.playerIndex)!;
+              // Each source track is distinct, even if an archive repeats the same player key.
+              const track = decodeShotTrack(raw, shots, pkg.players);
               return track.tick
                 .map((tick, i) => ({
                   tick,
