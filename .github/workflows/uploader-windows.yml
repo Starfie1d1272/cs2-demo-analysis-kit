@@ -75,6 +75,15 @@ jobs:
           $result = $out | ConvertFrom-Json
           if (-not $result.ok -or $result.algorithm -ne 'Ed25519') { throw "Unexpected crypto self-test output: $out" }
           Write-Host "Frozen Ed25519 self-test passed (exit=$($proc.ExitCode)): $out"
+      - name: Verify frozen self-test without redirected stdout
+        shell: pwsh
+        run: |
+          $exe = "$pwd/python/dist/rivalhub-demo-uploader/rivalhub-demo-uploader.exe"
+          $output = Join-Path $env:RUNNER_TEMP 'uploader crypto output.json'
+          $proc = Start-Process -FilePath $exe -ArgumentList @('--self-check-crypto', ('"{0}"' -f $output)) -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw "Frozen explicit-output self-test failed ($($proc.ExitCode))" }
+          $result = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
+          if (-not $result.ok -or $result.algorithm -ne 'Ed25519') { throw 'Unexpected crypto self-test output' }
       - name: Frozen empty startup, message response, bridge ready, and normal exit (twice)
         shell: powershell
         run: ./scripts/smoke-uploader-windows.ps1 -Exe "$pwd/python/dist/rivalhub-demo-uploader/rivalhub-demo-uploader.exe" -EvidenceDir "$env:RUNNER_TEMP/uploader-startup-evidence"
