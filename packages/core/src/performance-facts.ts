@@ -125,6 +125,7 @@ function performanceSource(pkg: DemoPackage): string {
   // Tick/replay/research streams and the retired playerStats oracle are not performance inputs.
   return comparableJson(
     [
+      pkg.match.tickrate,
       pkg.players.map((player) => [player.steamId64, player.teamKey]),
       pkg.rounds,
       pkg.playerEconomies,

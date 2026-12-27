@@ -650,12 +650,23 @@ class UploaderApi:
 
 
 def main():
-    if len(sys.argv) == 2 and sys.argv[1] == "--self-check-crypto":
+    if sys.argv[1:2] == ["--self-check-crypto"]:
         from cs2dak.update_verify import crypto_self_test
 
-        result = crypto_self_test()
-        if sys.stdout is not None:
-            print(json.dumps(result), flush=True)
+        if len(sys.argv) not in {2, 3}:
+            raise SystemExit(2)
+        result = json.dumps(crypto_self_test()) + "\n"
+        try:
+            if len(sys.argv) == 3:
+                Path(sys.argv[2]).write_text(result, encoding="utf-8")
+            elif sys.stdout is not None:
+                sys.stdout.write(result)
+                sys.stdout.flush()
+            else:
+                raise SystemExit(2)
+        except OSError:
+            # Frozen GUI executables may inherit a present but invalid stdout handle.
+            raise SystemExit(2) from None
         return
 
     from cs2dak.uploader_startup import (
