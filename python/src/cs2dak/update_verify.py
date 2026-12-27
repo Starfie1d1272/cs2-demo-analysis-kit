@@ -185,7 +185,7 @@ def fetch_signed_manifest(
     user_agent: str = "cs2dak-updater",
     opener: Callable | None = None,
     allowed_hosts: frozenset[str] = ALLOWED_UPDATE_HOSTS,
-) -> tuple[bytes, str]:
+) -> tuple[bytes, bytes, str]:
     """Fetch a paired (manifest, .sig) from the same source within a shared deadline.
 
     Verifies the detached Ed25519 signature over the exact raw manifest bytes
@@ -252,7 +252,47 @@ def parse_uploader_installer_manifest(
     expected_platform: str = "windows-x64",
     allowed_hosts: frozenset[str] = ALLOWED_UPDATE_HOSTS,
 ) -> UploaderInstallerAsset | None:
-    """Strictly parse a verified Uploader distribution manifest.
+    return _parse_installer_manifest(
+        manifest_bytes,
+        current_version=current_version,
+        manifest_url=manifest_url,
+        expected_platform=expected_platform,
+        allowed_hosts=allowed_hosts,
+        schema=UPLOADER_MANIFEST_SCHEMA,
+    )
+
+
+STUDIO_MANIFEST_SCHEMA = "cs2-demo-analysis-kit/update-2"
+
+
+def parse_studio_installer_manifest(
+    manifest_bytes: bytes,
+    *,
+    current_version: str,
+    manifest_url: str = "",
+    expected_platform: str = "windows-x64",
+    allowed_hosts: frozenset[str] = ALLOWED_UPDATE_HOSTS,
+) -> UploaderInstallerAsset | None:
+    return _parse_installer_manifest(
+        manifest_bytes,
+        current_version=current_version,
+        manifest_url=manifest_url,
+        expected_platform=expected_platform,
+        allowed_hosts=allowed_hosts,
+        schema=STUDIO_MANIFEST_SCHEMA,
+    )
+
+
+def _parse_installer_manifest(
+    manifest_bytes: bytes,
+    *,
+    current_version: str,
+    manifest_url: str,
+    expected_platform: str,
+    allowed_hosts: frozenset[str],
+    schema: str,
+) -> UploaderInstallerAsset | None:
+    """Strictly parse a verified product distribution manifest.
 
     Returns ``None`` when already up to date. Raises ``UpdateVerificationError``
     on malformed manifests, wrong platform, prerelease candidates, or downgrades.
@@ -270,7 +310,7 @@ def parse_uploader_installer_manifest(
 
     if not isinstance(data, dict):
         raise UpdateVerificationError("invalid_manifest", "更新清单格式无效")
-    if data.get("schemaVersion") != UPLOADER_MANIFEST_SCHEMA:
+    if data.get("schemaVersion") != schema:
         raise UpdateVerificationError("invalid_manifest", "更新清单 schema 版本不匹配")
 
     version = data.get("version")
@@ -292,6 +332,13 @@ def parse_uploader_installer_manifest(
     installer = assets.get("windowsInstaller")
     if not isinstance(installer, dict):
         raise UpdateVerificationError("invalid_manifest", "更新清单缺少 Windows 安装器信息")
+
+    if schema == STUDIO_MANIFEST_SCHEMA and (
+        data.get("channel") != "stable"
+        or installer.get("platform") != expected_platform
+        or installer.get("name") != f"DAK-Studio-Setup-{version}.exe"
+    ):
+        raise UpdateVerificationError("invalid_manifest", "Studio 安装器渠道、平台或名称无效")
 
     name = installer.get("name")
     if not isinstance(name, str) or not SAFE_EXE_NAME_RE.fullmatch(name) or ".." in name:
@@ -316,7 +363,13 @@ def parse_uploader_installer_manifest(
     urls: list[str] = []
     for raw_url in raw_urls:
         url = validate_https_url(raw_url, allowed_hosts=allowed_hosts)
-        if not _is_versioned_release_url(url, version, name):
+        if not _is_versioned_release_url(url, version, name) or (
+            schema == STUDIO_MANIFEST_SCHEMA
+            and f"/releases/uploader-v{version}/" in urllib.parse.urlsplit(url).path
+        ) or (
+            schema == STUDIO_MANIFEST_SCHEMA
+            and f"/releases/download/uploader-v{version}/" in urllib.parse.urlsplit(url).path
+        ):
             raise UpdateVerificationError("invalid_manifest", f"下载地址与目标版本不匹配：{url}")
         urls.append(url)
 

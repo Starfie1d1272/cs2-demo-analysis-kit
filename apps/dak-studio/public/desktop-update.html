@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DAK Studio 更新</title>
+  <style>
+    body {
+      font: 1rem system-ui;
+      margin: 2rem;
+    }
+    progress {
+      width: 100%;
+    }
+    button {
+      margin-top: 1rem;
+      padding: 0.45rem 0.85rem;
+    }
+  </style>
+  <h1>DAK Studio 更新</h1>
+  <p id="status" role="status">正在准备更新…</p>
+  <progress id="transfer" aria-label="下载进度"></progress>
+  <button id="skip">取消并打开 Studio</button>
+  <script>
+    const status = document.getElementById('status');
+    const transfer = document.getElementById('transfer');
+    const skip = document.getElementById('skip');
+    let api;
+    async function refresh() {
+      try {
+        const state = await api.status();
+        if (state.message) status.textContent = state.message;
+        if (state.status === 'failed') skip.textContent = '打开 Studio';
+        skip.disabled = ['draining', 'installing'].includes(state.status);
+        if (state.totalBytes) {
+          transfer.max = state.totalBytes;
+          transfer.value = state.downloadedBytes;
+        }
+      } finally {
+        setTimeout(refresh, 400);
+      }
+    }
+    window.addEventListener(
+      'pywebviewready',
+      () => {
+        api = window.pywebview.api;
+        skip.addEventListener('click', () => api.continue_without_update());
+        void refresh();
+      },
+      { once: true },
+    );
+  </script>
+</html>

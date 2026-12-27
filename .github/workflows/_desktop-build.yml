@@ -37,14 +37,8 @@ jobs:
       PACKAGE_RELEASE_TAG: ${{ !inputs.candidate && inputs.tag || '' }}
       PACKAGE_SKIP_VERSION_SYNC: '1'
       UV_MANAGED_PYTHON: 'true'
+      STUDIO_UPDATE_PUBLIC_KEY: ${{ vars.STUDIO_UPDATE_PUBLIC_KEY }}
     steps:
-      - name: Exclude workspace from Windows Defender
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Add-MpPreference -ExclusionPath "$env:GITHUB_WORKSPACE" -ErrorAction SilentlyContinue
-          Add-MpPreference -ExclusionPath "$env:RUNNER_TEMP" -ErrorAction SilentlyContinue
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.build_only && github.sha || format('refs/tags/{0}', inputs.tag) }}
@@ -194,35 +188,33 @@ jobs:
             --tris-manifest dist/tris-manifest.json --tris-dir "$tris_dir" --install-manifest dist/install-manifest.json --out dist/
           uv run --project python python scripts/check-desktop-notices.py "dist/dak-studio-windows-$id-full.zip" studio
 
-          (cd python && uv run pyinstaller packaging/installer.spec --noconfirm --distpath dist)
-          mv python/dist/DAK-Studio-Setup.exe "dist/DAK-Studio-Setup-$id.exe"
-
-      - name: Verify candidate installer target
-        if: inputs.candidate && runner.os == 'Windows'
+      - name: Build and validate the Studio installer
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          uv run --project python python - "$DESKTOP_TAG" "dist/DAK-Studio-Setup-${DESKTOP_TAG#v}.exe" <<'PY'
-          import json, pathlib, sys, tempfile
-          from PyInstaller.archive.readers import CArchiveReader
+          $id = $env:DESKTOP_TAG.Substring(1)
+          $version = $id -replace '-rc\.[0-9]+$', ''
+          $payload = if ($env:PACKAGE_CANDIDATE_TAG) { "python/dist/dak-studio-$id/dak-studio" } else { "python/dist/dak-studio" }
+          ./scripts/build-studio-installer.ps1 -Version $version -ArtifactVersion $id -PayloadDir $payload
+          $output = Join-Path $env:RUNNER_TEMP 'studio crypto check.json'
+          $p = Start-Process -FilePath "$(Resolve-Path "$payload/dak-studio.exe")" -ArgumentList @('--self-check-crypto', ('"{0}"' -f $output)) -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Frozen Studio Ed25519 self-test failed ($($p.ExitCode))" }
+          $result = Get-Content -LiteralPath $output -Raw | ConvertFrom-Json
+          if (-not $result.ok -or $result.algorithm -ne 'Ed25519') { throw 'Invalid self-test output' }
+          if (!$env:PACKAGE_CANDIDATE_TAG) {
+            Copy-Item -LiteralPath "$payload/_internal/studio-update-public-key.txt" -Destination "dist/studio-update-public-key.txt"
+          }
 
-          tag, exe = sys.argv[1:]
-          config = CArchiveReader(exe).extract('dak-installer-candidate.json')
-          if json.loads(config) != {'tag': tag}:
-              raise ValueError('Embedded installer tag mismatch')
-          manifest = json.loads(pathlib.Path('dist/install-manifest.json').read_text())
-          version = tag[1:].split('-rc.', 1)[0]
-          base_url = f'https://github.com/Starfie1d1272/cs2-demo-analysis-kit/releases/download/{tag}'
-          if (manifest['appVersion'] != version or len(manifest['bundledEvents']) != 2
-                  or manifest['runtime']['urls'] != [f"{base_url}/dak-studio-windows-{tag[1:]}.zip"]):
-              raise ValueError('Candidate install manifest mismatch')
-          with tempfile.TemporaryDirectory() as temp:
-              pathlib.Path(temp, 'dak-installer-candidate.json').write_bytes(config)
-              sys._MEIPASS = temp
-              sys.frozen = True
-              from cs2dak import installer
-              expected = f'{base_url}/install-manifest.json'
-              if installer.MANIFEST_URL_VERSIONED != expected or installer.MANIFEST_URL_GITHUB_VERSIONED != expected:
-                  raise ValueError('Installer target mismatch')
-          PY
+      - name: Native Studio installer lifecycle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $id = $env:DESKTOP_TAG.Substring(1)
+          $version = [version]($id -replace '-rc\.[0-9]+$', '')
+          $next = "$($version.Major).$($version.Minor).$($version.Build + 1)"
+          $payload = if ($env:PACKAGE_CANDIDATE_TAG) { "python/dist/dak-studio-$id/dak-studio" } else { "python/dist/dak-studio" }
+          ./scripts/build-studio-installer.ps1 -Version $next -PayloadDir $payload -OutputDir "$env:RUNNER_TEMP/studio-upgrade"
+          ./scripts/test-studio-installer.ps1 -Installer "$pwd/dist/DAK-Studio-Setup-$id.exe" -UpgradeInstaller "$env:RUNNER_TEMP/studio-upgrade/DAK-Studio-Setup-$next.exe" -UpgradeVersion $next
 
       - name: Verify candidate portable startup
         if: inputs.candidate && runner.os == 'Windows'
@@ -249,4 +241,6 @@ jobs:
             dist/*.exe
             dist/install-manifest.json
             dist/changelog-notes.txt
+            dist/studio-update-public-key.txt
+            ${{ runner.temp }}/Studio 安装 验证/*.log
           if-no-files-found: error

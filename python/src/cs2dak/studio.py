@@ -62,6 +62,7 @@ from cs2dak.diagnostics import (
     safe_exception,
     safe_metadata,
 )
+from cs2dak.studio_update import create_studio_updater, managed_userdata, studio_install_info
 
 # PyInstaller 打包后 __file__ 指向 Contents/Frameworks/（不含数据文件），
 # 实际资源在 sys._MEIPASS 临时目录。未打包时回退到源码目录。
@@ -153,6 +154,9 @@ def _studio_userdata() -> Path:
         path.mkdir(parents=True, exist_ok=True)
         return path
     if sys.platform == "win32" and getattr(sys, "frozen", False):
+        if (managed := managed_userdata(_appdata_userdata())) is not None:
+            managed.mkdir(parents=True, exist_ok=True)
+            return managed
         portable = Path(sys.executable).parent / "userdata"
         try:
             legacy = _appdata_userdata()
@@ -175,7 +179,13 @@ def _sibling_dir(userdata: Path, name: str) -> Path:
     return userdata.parent / name if userdata.name == "userdata" else userdata / name
 
 
+def _existing_asset_dir(current: Path, legacy: Path) -> Path:
+    return legacy if not current.exists() and legacy.is_dir() else current
+
+
 def _assets_dir_for(userdata: Path) -> Path:
+    # Existing layouts are not copied on a managed install. Older per-library
+    # mixed directories remain available to the normal lookup separately.
     return _sibling_dir(userdata, "assets")
 
 
@@ -576,8 +586,9 @@ def _exclusive_maintenance(method):
 class StudioApi:
     """Bridge exposed to the Studio frontend as window.pywebview.api.*"""
 
-    def __init__(self) -> None:
+    def __init__(self, storage: Path | None = None, *, library_locked: bool = False) -> None:
         self._window = None  # set in main() after window creation
+        self._startup_update = None
         self._jobs: dict[str, _ExportJob] = {}
         self._export_threads: set[threading.Thread] = set()
         self._export_threads_lock = threading.Lock()
@@ -585,13 +596,15 @@ class StudioApi:
         self._active_sync_exports = 0
         self._closed = False
         self._cancel_event = threading.Event()
-        self._update_jobs: dict[str, _UpdateJob] = {}
         self._event_sessions: dict[str, dict] = {}
         self._event_download_jobs: dict[str, _UpdateJob] = {}
         self._event_maker_sessions: dict[str, Path] = {}
-        self._userdata = _studio_userdata()
-        with self._exclusive_library_maintenance():
-            _migrate_storage_layout(self._userdata)
+        self._userdata = _studio_userdata() if storage is None else storage
+        self._library_locked = library_locked
+        # Managed/explicit handoff never relocates an existing user's files on startup.
+        if not library_locked:
+            with self._exclusive_library_maintenance():
+                _migrate_storage_layout(self._userdata)
         self._db_lock = threading.Lock()
         self._demo_commit_handles: dict[str, list] = {}
         self._demo_commit_guard = threading.Lock()
@@ -631,6 +644,10 @@ class StudioApi:
                 job.result_size = 0
         for session_id in list(self._event_maker_sessions):
             self.event_maker_cleanup(session_id)
+        with self._db_lock:
+            if self._db is not None and self._library_locked:
+                self._db.close()
+                self._db = None
 
     def _assets_dir(self) -> Path:
         return _assets_dir_for(self._userdata)
@@ -645,10 +662,12 @@ class StudioApi:
         return _logs_dir_for(self._userdata)
 
     def _bundled_events_dir(self) -> Path:
-        return self._assets_dir() / "bundled-events"
+        return _existing_asset_dir(self._assets_dir() / "bundled-events", self._userdata / "bundled-events")
 
     def _install_manifest_path(self) -> Path:
-        return self._assets_dir() / "install-manifest.json"
+        resolved = self._assets_dir() / "install-manifest.json"
+        legacy = self._userdata / "install-manifest.json"
+        return legacy if not resolved.exists() and legacy.is_file() else resolved
 
     def _library_gate(self, *, exclusive: bool):
         path = self._userdata.resolve()
@@ -658,6 +677,10 @@ class StudioApi:
 
     def _open_library_gate(self, *, exclusive: bool):
         """Coordinate short commits with whole-library maintenance across processes."""
+        if self._library_locked:
+            # A process-wide OS lock already excludes all other versions. Local shared/exclusive
+            # coordination still comes from _ProcessLibraryGate.
+            return _GateLease(lambda: None)
         self._userdata.mkdir(parents=True, exist_ok=True)
         handle = (self._userdata / "library-maintenance.lock").open("a+b")
         try:
@@ -1708,123 +1731,14 @@ class StudioApi:
                 return urllib.parse.unquote(item[1])
         return None
 
-    # --- in-app update（Windows 一键更新；macOS/dev 不暴露 apply 的真实替换）-----
-    def update_start(self, urls: list[str], sha256: str, size: int, name: str) -> dict:
-        """Start a background download for an update asset; returns {jobId}.
-
-        Poll update_status(jobId); when state == "ready" call update_apply.
-        """
-        job = _UpdateJob(list(urls), sha256, int(size), name)
-        self._update_jobs[job.id] = job
-        log.info("update job %s start: %s (%d bytes, %d mirrors)", job.id, name, size, len(urls))
-        threading.Thread(target=self._run_update_job, args=(job,), daemon=True).start()
-        return {"jobId": job.id}
-
-    def _run_update_job(self, job: _UpdateJob) -> None:
-        dest = updater.updates_dir(self._updates_dir()) / job.name
-
-        def on_progress(received: int) -> None:
-            job.received = received
-            if job.size and received >= job.size:
-                job.state = "verifying"
-                job.stage = "校验中"
-
-        def on_mirror(index: int, _url: str) -> None:
-            job.received = 0
-            job.state = "downloading"
-            job.stage = f"下载中（镜像 {index + 1}）"
-
-        try:
-            updater.download_with_fallback(
-                job.urls,
-                dest,
-                expected_sha256=job.sha256,
-                expected_size=job.size or None,
-                on_progress=on_progress,
-                on_mirror=on_mirror,
-            )
-            job.staged_path = dest
-            job.state = "ready"
-            job.stage = "已就绪"
-            log.info("update job %s ready: %s", job.id, dest)
-        except Exception as exc:  # noqa: BLE001 - surface to UI
-            job.state = "error"
-            job.error = str(exc)
-            log.exception("update job %s failed", job.id)
-
-    def update_status(self, job_id: str) -> dict:
-        job = self._update_jobs.get(job_id)
-        if job is None:
-            return {
-                "jobId": job_id,
-                "state": "error",
-                "stage": "",
-                "progress": 0,
-                "error": "未知任务",
-                "receivedBytes": 0,
-            }
-        return job.status()
-
-    def update_apply(self, job_id: str) -> dict:
-        """Extract + launch the relaunch script, then quit so it can swap dirs.
-
-        Windows only. On success the app restarts and this call may not return.
-        """
-        job = self._update_jobs.get(job_id)
-        if job is None or job.staged_path is None or job.state != "ready":
-            return {"ok": False, "error": "更新包尚未就绪"}
-        if sys.platform != "win32":
-            return {"ok": False, "error": "应用内替换目前只支持 Windows"}
-        install_dir = updater.current_install_dir()
-        try:
-            relative_userdata = self._userdata.resolve(strict=False).relative_to(
-                install_dir.resolve(strict=False)
-            )
-        except ValueError:
-            relative_userdata = None
-        if relative_userdata is not None and (
-            not relative_userdata.parts
-            or relative_userdata.parts[0].lower() not in updater.PERSISTENT_INSTALL_DIRS
-        ):
-            return {
-                "ok": False,
-                "error": "安装目录内的自定义资料位置需使用安装器升级；请关闭 Studio，保留旧目录并备份原 SQLite 和 Demo ZIP",
-            }
-        try:
-            job.state = "applying"
-            # apply_windows_update 自行在 install_dir.parent 下创建 staging 目录，
-            # 不再使用安装目录内部暂存（否则 bat 第一步 move 后路径失效）
-            updater.apply_windows_update(
-                job.staged_path,
-                updater.current_install_dir(),
-                updater.current_exe_name(),
-                updater.current_pid(),
-            )
-        except Exception as exc:  # noqa: BLE001
-            job.state = "error"
-            job.error = str(exc)
-            log.exception("update apply %s failed", job_id)
-            return {"ok": False, "error": str(exc)}
-
-        # 先返回 bridge，再销毁窗口并强制退出进程，交给接力脚本接管。
-        def _quit() -> None:
-            time.sleep(0.6)
-            try:
-                if self._window is not None:
-                    self._window.destroy()
-            except Exception:  # noqa: BLE001
-                pass
-            finally:
-                os._exit(0)
-
-        threading.Thread(target=_quit, daemon=True).start()
-        return {"ok": True}
-
-    def update_apply_runtime_safe(self, job_id: str) -> dict:
-        """Native capability for the checked persistent-directory relay."""
-        return self.update_apply(job_id)
-
     # --- update check bridge（服务端拉 manifest，消除 webview CORS 问题）---
+    def startup_update_status(self) -> dict | None:
+        """Read-only status; the business page has no install inputs."""
+        if self._startup_update is not None:
+            state = self._startup_update._status()
+            return state if state["managed"] else None
+        return None
+
     def check_update(self) -> dict | None:
         """通过服务端 HTTP（无 CORS）拉取更新 manifest。
 
@@ -1833,6 +1747,8 @@ class StudioApi:
         notes 由发版 CI 的 --notes-file 注入 manifest（见 release.yml），
         旧 release 不返回 notes 时前端退而显示「查看 GitHub Release」。
         """
+        if self.startup_update_status() is not None:
+            return None
         local_ver_t = _version_tuple(__version__)
         for url in _MANIFEST_URLS:
             try:
@@ -2226,7 +2142,7 @@ class StudioApi:
             return {"ok": False, "error": str(exc)}
 
 
-def _launch_studio(storage: Path) -> None:
+def _launch_studio(storage: Path, library_lock=None) -> None:
     """gui-script entry point (see pyproject [project.gui-scripts])."""
     import webview
 
@@ -2238,9 +2154,7 @@ def _launch_studio(storage: Path) -> None:
 
     _dnd_state["num_listeners"] = max(_dnd_state["num_listeners"], 1)
 
-    api = StudioApi()
-    if api._userdata.resolve() != storage.resolve():
-        raise RuntimeError("资料库路径在启动期间发生变化，请重试")
+    api = StudioApi(storage, library_locked=library_lock is not None)
     assets = _assets_dir_for(storage)
     cache = _cache_dir_for(storage)
     updates = _updates_dir_for(storage)
@@ -2262,27 +2176,40 @@ def _launch_studio(storage: Path) -> None:
         )
 
     # .tri overlay：assets/tris 优先于内置（外置资产管理）。
-    overlay_tris = assets / "tris"
+    overlay_tris = _existing_asset_dir(assets / "tris", storage / "tris")
     overlay_tris.mkdir(parents=True, exist_ok=True)
     # bundled-events overlay：assets/bundled-events（installer 预装或 health check 修复）。
-    overlay_bundled_events = assets / "bundled-events"
+    overlay_bundled_events = _existing_asset_dir(assets / "bundled-events", storage / "bundled-events")
     overlay_bundled_events.mkdir(parents=True, exist_ok=True)
     _server, index_url = _start_static_server(
         WEB_DIR,
         overlay_tris=overlay_tris,
         overlay_bundled_events=overlay_bundled_events,
     )
-    window = webview.create_window(
-        title=f"DAK Studio {__version__}",
-        url=index_url,
-        js_api=api,
-        width=1440,
-        height=920,
-        min_size=(1024, 700),
-    )
-    api._window = window
-    if hasattr(window, "events") and hasattr(window.events, "closed"):
-        window.events.closed += lambda: api.close()
+
+    window = None
+
+    def show_studio():
+        nonlocal window
+        window = webview.create_window(
+            title=f"DAK Studio {__version__}",
+            url=index_url,
+            js_api=api,
+            width=1440,
+            height=920,
+            min_size=(1024, 700),
+        )
+        api._window = window
+
+    if library_lock is not None and studio_install_info(storage).managed:
+        startup = _StudioUpdateStartup(storage, updates, show_studio)
+        api._startup_update = startup
+        if startup._check():
+            startup._show(webview)
+        else:
+            show_studio()
+    else:
+        show_studio()
     # 自建 localhost 静态服务：pywebview 内置 server 会给静态文件写
     # no-cache/no-store，导致 .tri 与雷达图在切图时反复重拉。
     # private_mode=False：Windows Edge Chromium 默认隐私模式会把
@@ -2293,14 +2220,143 @@ def _launch_studio(storage: Path) -> None:
         api.close()
 
 
+class _StudioUpdateBridge:
+    def __init__(self, startup):
+        self._startup = startup
+
+    def status(self):
+        return self._startup._status()
+
+    def continue_without_update(self):
+        return self._startup._continue_without_update()
+
+
+class _StudioUpdateStartup:
+    """Startup-only, before an analysis/import/export/video/upload can start."""
+
+    def __init__(self, storage: Path, updates: Path, show_studio):
+        self._show_studio = show_studio
+        self._window = None
+        self._guard = threading.Lock()
+        self._finished = False
+        self._draining = False
+        self._opened = False
+        self._startup_timed_out = False
+        self._coordinator = create_studio_updater(
+            storage,
+            updates,
+            is_idle=self._is_idle,
+            begin_drain=self._begin_drain,
+            cancel_drain=self._cancel_drain,
+            request_exit=self._exit_for_install,
+        )
+
+    def _is_idle(self):
+        with self._guard:
+            return not self._finished
+
+    def _begin_drain(self):
+        with self._guard:
+            self._draining = not self._finished
+
+    def _cancel_drain(self):
+        with self._guard:
+            self._draining = False
+
+    def _exit_for_install(self):
+        with self._guard:
+            self._finished = True
+        if self._window is not None:
+            threading.Timer(0.25, self._window.destroy).start()
+
+    def _status(self):
+        if self._startup_timed_out:
+            return {"managed": True, "status": "failed", "message": "更新检查超时；仍可使用当前版本。"}
+        return self._coordinator.snapshot()
+
+    def _check(self):
+        # urllib's socket timeout is not a wall-clock timeout; do not hold startup
+        # if a slow server streams a manifest. A late result cannot apply an update.
+        check = threading.Thread(target=self._coordinator.check, daemon=True, name="studio-check")
+        check.start()
+        check.join(timeout=5)
+        if check.is_alive():
+            self._coordinator.cancel()
+            log.warning("Studio update check exceeded startup budget")
+            self._startup_timed_out = True
+            return False
+        return self._status()["status"] in {"available", "ready"}
+
+    def _continue_without_update(self):
+        with self._guard:
+            if self._finished or self._draining:
+                return False
+            self._finished = True
+        self._coordinator.cancel()
+        self._show_studio()
+        if self._window is not None:
+            self._window.destroy()
+        return True
+
+    def _show(self, webview):
+        # The progress bridge is deliberately separate from StudioApi.
+        self._window = webview.create_window(
+            title="DAK Studio · 更新",
+            url=(WEB_DIR / "desktop-update.html").resolve().as_uri(),
+            js_api=_StudioUpdateBridge(self),
+            width=480,
+            height=260,
+            resizable=False,
+        )
+
+        def on_loaded():
+            with self._guard:
+                if self._opened:
+                    return
+                self._opened = True
+            self._coordinator.set_window_ready()
+            self._coordinator.start_background_flow()
+
+        self._window.events.loaded += on_loaded
+        def allow_close():
+            if self._finished:
+                return True
+            threading.Timer(0.1, self._continue_without_update).start()
+            return False
+
+        self._window.events.closing += allow_close
+
+
+def _lock_managed_library(storage: Path):
+    from cs2dak.uploader_update import acquire_single_instance_lock
+
+    lock = acquire_single_instance_lock(storage / "library-maintenance.lock")
+    if lock is None:
+        raise RuntimeError("资料库正在被另一个 DAK Studio 使用，请关闭旧版本后重试")
+    return lock
+
+
 def main() -> None:
     log_path: Path | None = None
     logging_ready = False
+    library_lock = None
+    if sys.argv[1:2] == ["--self-check-crypto"]:
+        from cs2dak.update_verify import crypto_self_test
+
+        if len(sys.argv) != 3:
+            raise SystemExit(2)
+        try:
+            Path(sys.argv[2]).write_text(json.dumps(crypto_self_test()), encoding="utf-8")
+        except OSError:
+            raise SystemExit(2) from None
+        return
     try:
         storage = _studio_userdata()
         log_path = _setup_logging(_logs_dir_for(storage))
         logging_ready = True
-        _launch_studio(storage)
+        if sys.platform == "win32" and studio_install_info(storage, channel="stable").managed:
+            library_lock = _lock_managed_library(storage)
+        _launch_studio(storage, library_lock)
     except (Exception, SystemExit) as exc:
         if not logging_ready:
             log_path = _setup_logging(Path(tempfile.gettempdir()) / "dak-studio-logs")
@@ -2310,6 +2366,9 @@ def main() -> None:
             f"{diagnostic.get('guidance', '请重新安装完整桌面包；开发环境运行 uv sync --extra gui。')}"
             f"日志：{log_path if log_path else '文件日志不可写，请从终端启动并保存错误输出'}"
         ) from exc
+    finally:
+        if library_lock is not None:
+            library_lock.close()
 
 
 if __name__ == "__main__":

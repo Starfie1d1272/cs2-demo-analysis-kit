@@ -368,31 +368,6 @@ def test_runtime_install_refuses_to_overwrite_custom_data(tmp_path, monkeypatch)
     assert (data / "studio.sqlite").read_bytes() == b"original-db"
 
 
-def test_native_apply_refuses_custom_data_outside_preserved_directories(tmp_path, monkeypatch):
-    from cs2dak import studio
-
-    install = tmp_path / "install"
-    data = install / "custom-data"
-    data.mkdir(parents=True)
-    (data / "demo.zip").write_bytes(b"original-zip")
-    monkeypatch.setattr(studio, "_studio_userdata", lambda: data)
-    api = studio.StudioApi()
-    api._update_jobs["fixture"] = SimpleNamespace(
-        staged_path=tmp_path / "runtime.zip", state="ready"
-    )
-    monkeypatch.setattr(studio.sys, "platform", "win32")
-    monkeypatch.setattr(updater, "current_install_dir", lambda: install)
-    monkeypatch.setattr(
-        updater,
-        "apply_windows_update",
-        lambda *_args: (_ for _ in ()).throw(AssertionError("must not launch relay")),
-    )
-    result = api.update_apply("fixture")
-    assert not result["ok"]
-    assert "自定义资料位置" in result["error"]
-    assert (data / "demo.zip").read_bytes() == b"original-zip"
-
-
 def test_real_webview_reflection_never_reads_native_window(tmp_path, monkeypatch):
     import webview
     from webview import util

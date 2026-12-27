@@ -9,7 +9,9 @@
 # 运行时不需要 Node —— 前端只是 pywebview 托管的构建产物，分析在浏览器引擎里跑。
 # 推荐入口是 scripts/package.sh（会先构建前端与拉取原生 cs2df 再打包）。
 
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 # Native cs2df binary is staged by scripts/fetch-cs2df-bin.mjs before PyInstaller.
@@ -19,6 +21,23 @@ ROOT = Path(SPECPATH).resolve()         # python/packaging/
 SRC = (ROOT / ".." / "src").resolve()   # python/src/
 
 datas = []
+if IS_WIN:
+    marker_dir = Path(tempfile.mkdtemp(prefix="dak-studio-identity-"))
+    stable = bool(os.environ.get("PACKAGE_RELEASE_TAG"))
+    channel_path = marker_dir / "build-channel.txt"
+    channel_path.write_text("stable" if stable else "candidate", encoding="ascii")
+    datas.append((str(channel_path), "."))
+    if stable:
+        from cs2dak.update_verify import decode_ed25519_public_key
+
+        public_key = os.environ.get("STUDIO_UPDATE_PUBLIC_KEY", "").strip()
+        if not public_key:
+            raise SystemExit("Missing STUDIO_UPDATE_PUBLIC_KEY; configure the independent Studio repository variable before stable release.")
+        decode_ed25519_public_key(public_key)
+        key_file = marker_dir / "studio-update-public-key.txt"
+        key_file.write_text(public_key, encoding="ascii")
+        datas.append((str(key_file), "."))
+
 # 显式收集 studio_web/，不依赖 collect_data_files 的包名解析。
 # collect_data_files 在 uv sync 非 editable 安装时从 site-packages 解析包路径，
 # 如果 wheel 没把 studio_web/ 打进去（hatchling artifacts 依赖）就会缺文件。

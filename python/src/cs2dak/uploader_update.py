@@ -135,13 +135,13 @@ class ManagedInstallInfo:
     installed_version: str = ""
 
 
-def _read_inno_uninstall_record() -> tuple[str | None, str | None]:
+def read_inno_uninstall_record(key: str = UNINSTALL_KEY) -> tuple[str | None, str | None]:
     import winreg
 
     def read(name: str) -> str | None:
         try:
             with winreg.OpenKey(
-                winreg.HKEY_CURRENT_USER, UNINSTALL_KEY, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY
+                winreg.HKEY_CURRENT_USER, key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY
             ) as handle:
                 value = winreg.QueryValueEx(handle, name)[0]
                 return value if isinstance(value, str) else None
@@ -206,7 +206,7 @@ def detect_managed_install(
     if active_channel != "stable":
         return ManagedInstallInfo(managed=False, reason="non_stable_channel")
 
-    reader = _read_inno_uninstall_record if registry_reader is None else registry_reader
+    reader = read_inno_uninstall_record if registry_reader is None else registry_reader
     try:
         app_path, installed_version = reader()
     except OSError:
@@ -295,13 +295,23 @@ class UploaderUpdateCoordinator:
         opener: Callable | None = None,
         check_budget_s: float = CHECK_BUDGET_S,
         platform: str | None = None,
+        product: str = PRODUCT_ID,
+        release_page: str = OFFICIAL_RELEASE_PAGE,
+        user_agent: str = USER_AGENT,
+        parse_manifest: Callable[..., UploaderInstallerAsset | None] = parse_uploader_installer_manifest,
+        github_fallback: Callable[..., tuple[str, str] | None] | None = resolve_github_uploader_manifest_pair,
+        updates_root: Path | None = None,
     ):
         self._userdata = userdata_dir
-        self._updates_root = userdata_dir / "updates"
+        self._updates_root = updates_root if updates_root is not None else userdata_dir / "updates"
         self._staged_manifest = self._updates_root / "staged-manifest.json"
         self._staged_sig = self._updates_root / "staged-manifest.json.sig"
         self._attempt_meta = self._updates_root / "last-attempt.json"
         self._current_version = current_version
+        self._product = product
+        self._user_agent = user_agent
+        self._parse_manifest = parse_manifest
+        self._github_fallback = github_fallback if tuple(manifest_pairs) == MANIFEST_PAIRS else None
         self._public_key_b64 = public_key_b64
         self._manifest_pairs = tuple(manifest_pairs)
         self._is_idle = is_idle
@@ -333,7 +343,7 @@ class UploaderUpdateCoordinator:
         )
         self._state: dict = {
             "status": "idle",
-            "product": PRODUCT_ID,
+            "product": product,
             "currentVersion": current_version,
             "targetVersion": "",
             "downloadedBytes": 0,
@@ -343,7 +353,7 @@ class UploaderUpdateCoordinator:
             "managed": False,
             "canRetry": False,
             "canCancel": False,
-            "installUrl": OFFICIAL_RELEASE_PAGE,
+            "installUrl": release_page,
         }
 
     def snapshot(self) -> dict:
@@ -401,7 +411,7 @@ class UploaderUpdateCoordinator:
             from cs2dak.update_verify import verify_detached_signature
 
             verify_detached_signature(manifest_bytes, sig_bytes, self._public_key_b64)
-            asset = parse_uploader_installer_manifest(
+            asset = self._parse_manifest(
                 manifest_bytes,
                 current_version=self._current_version,
                 expected_platform="windows-x64",
@@ -514,18 +524,18 @@ class UploaderUpdateCoordinator:
                     self._manifest_pairs,
                     self._public_key_b64,
                     deadline=deadline,
-                    user_agent=USER_AGENT,
+                    user_agent=self._user_agent,
                     opener=self._opener,
                 )
             except UpdateVerificationError:
                 remaining = deadline - time.monotonic()
                 fallback_pair = (
-                    resolve_github_uploader_manifest_pair(
+                    self._github_fallback(
                         timeout_s=remaining,
-                        user_agent=USER_AGENT,
+                        user_agent=self._user_agent,
                         opener=self._opener,
                     )
-                    if remaining > 0.2 and self._manifest_pairs == MANIFEST_PAIRS
+                    if remaining > 0.2 and self._github_fallback is not None
                     else None
                 )
                 if fallback_pair is None:
@@ -534,10 +544,10 @@ class UploaderUpdateCoordinator:
                     (fallback_pair,),
                     self._public_key_b64,
                     deadline=deadline,
-                    user_agent=USER_AGENT,
+                    user_agent=self._user_agent,
                     opener=self._opener,
                 )
-            asset = parse_uploader_installer_manifest(
+            asset = self._parse_manifest(
                 manifest_bytes,
                 current_version=self._current_version,
                 manifest_url=manifest_url,
@@ -733,7 +743,7 @@ class UploaderUpdateCoordinator:
             if not self._is_idle():
                 self._state.update(
                     status="ready",
-                    message=f"更新 {asset.version} 已就绪，将在当前上传任务完成后自动安装。",
+                    message=f"更新 {asset.version} 已就绪，将在当前任务完成后自动安装。",
                     canRetry=False,
                     canCancel=False,
                 )
@@ -883,7 +893,7 @@ class UploaderUpdateCoordinator:
                             current_job = None
 
             self._worker = threading.Thread(
-                target=work, args=(job,), daemon=True, name="uploader-updater"
+                target=work, args=(job,), daemon=True, name=f"{self._product}-updater"
             )
             self._worker.start()
 
