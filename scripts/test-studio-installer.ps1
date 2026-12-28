@@ -43,6 +43,8 @@ function Setup($exe, $directory, $logName, $expected, [string[]]$extra = @(), $g
     }
 }
 $fresh = Join-Path $root '全新安装'
+# A truly empty existing directory is a valid fresh install target.
+New-Item -ItemType Directory -Path $fresh | Out-Null
 Setup $Installer $fresh 'fresh-default.log' $true
 if (Test-Path $storageKey) { throw 'Fresh install should use the default library' }
 $freshUninstaller = (Get-ChildItem "$fresh/unins*.exe" -File).FullName
