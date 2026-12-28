@@ -90,10 +90,12 @@ Changesets 管理的公共包；Changesets 显式关闭 private package versioni
    | 已发布软件存在缺陷                           | 发更高 patch 版本修复；不得移动、删除或重新指向已有 tag                                                           |
    | 全新空环境首次初始化                         | 由维护者人工初始化首个 GitHub Release 与 R2 stable 清单                                                           |
 
-   DAK Studio 按 **R2 → GitHub → ghproxy** 顺序检查更新。Windows 应用内更新下载完整
-   runtime ZIP 并校验大小和 SHA-256。0.8.5 及更早版本升级时，请关闭 Studio，从正式
-   GitHub Release 下载本版 Web Installer，选择原安装目录以保留资料。
-   详见 [自动更新与资产分发](design/auto-update.md)。
+   Windows Studio 使用 Inno 标准安装包。正式构建需要仓库公共变量
+   `STUDIO_UPDATE_PUBLIC_KEY`（32 字节原始 Ed25519 公钥的 Base64），保护环境 `desktop-release` 需要
+   独立的 `STUDIO_UPDATE_SIGNING_KEY`。保管方式沿用 Uploader 的发布权限和离线备份规程，两者密钥不可共用。
+   缺少公钥、私钥或两者不配对会阻止发布，不回退到无签名更新。发布步骤核对构建内的实际公钥、版本化
+   安装器和签名清单后才推广 latest；候选 CI 只使用临时测试密钥，并保留已发行版本不动。
+   旧 Web Installer / ZIP 的迁移与新版默认行为见 [更新与迁移](design/auto-update.md)。
 
    **发版后验证（R2 链路）**。Release CI 回读版本化资产和稳定清单。本地可核对 runtime：
 

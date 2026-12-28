@@ -10,11 +10,13 @@ const R2_BASE = 'https://dakupdate.starfie1d.top';
 const args = process.argv.slice(2);
 const notesIdx = args.indexOf('--notes-file');
 const notes = notesIdx >= 0 ? readFileSync(args.splice(notesIdx, 2)[1], 'utf8').trim() : undefined;
+const installerIdx = args.indexOf('--windows-installer');
+const installerPath = installerIdx >= 0 ? args.splice(installerIdx, 2)[1] : undefined;
 const [version, zipPath, outArg] = args;
 
 if (!version || !zipPath || args.length > 3) {
   console.error(
-    '用法: gen-update-manifest.mjs <version> <windows-zip> [out.json] [--notes-file FILE]',
+    '用法: gen-update-manifest.mjs <version> <windows-zip> [out.json] [--notes-file FILE] [--windows-installer FILE]',
   );
   process.exit(1);
 }
@@ -43,6 +45,19 @@ const manifest = {
     },
   },
 };
+
+if (installerPath) {
+  const installer = basename(installerPath);
+  if (installer !== `DAK-Studio-Setup-${ver}.exe`) throw new Error('Wrong Studio installer name');
+  const github = `https://github.com/${OWNER_REPO}/releases/download/v${ver}/${installer}`;
+  manifest.assets.windowsInstaller = {
+    platform: 'windows-x64',
+    name: installer,
+    size: statSync(installerPath).size,
+    sha256: createHash('sha256').update(readFileSync(installerPath)).digest('hex'),
+    urls: [`${R2_BASE}/releases/v${ver}/${installer}`, github],
+  };
+}
 
 const out = outArg || join(dirname(zipPath), 'latest-v2.json');
 writeFileSync(out, JSON.stringify(manifest, null, 2) + '\n');

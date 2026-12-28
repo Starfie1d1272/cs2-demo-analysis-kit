@@ -1,5 +1,10 @@
 # DAK Studio 与 RivalHub Demo Uploader 分发架构
 
+> **Windows 新版分发**：标准安装器已改为携带完整运行时的 Inno Setup；下文的 Web Installer 预装流程
+> 仅描述历史产物。旧 runtime ZIP / install-manifest 继续兼容，旧库可原地接入。参见
+> [更新与迁移](auto-update.md)。
+
+
 0.7.0 引入新的分发架构——从"一个大 zip 包罗万象"进化到三层分发 +
 installer 预装资产 + health check 修复。
 

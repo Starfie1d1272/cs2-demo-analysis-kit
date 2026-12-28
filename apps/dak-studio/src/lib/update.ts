@@ -11,8 +11,8 @@
  * - **降级**：全部失败 / API 限流时静默返回 null，不打扰使用；并保留对 GitHub API 的
  *   最后兜底，老发布（无 manifest）仍能给出“去下载”链接。
  *
- * 桌面壳（pywebview）里 `window.pywebview.api.*` 提供真正的下载+校验+替换；
- * 本模块只负责“检查”，把可下载的资产信息交给上层触发一键更新。
+ * 此模块用于便携版、macOS 与网页的手动下载提示。
+ * Windows 受管理安装由 Python 在启动时单独执行验签与更新。
  */
 
 declare const __APP_VERSION__: string;
@@ -83,7 +83,7 @@ export interface UpdateInfo {
   /** Release 页面（供“查看详情/手动下载”兜底）。 */
   url: string;
   notes?: string;
-  /** 可一键更新的资产（manifest 命中且当前平台有资产时存在）。 */
+  /** 当前平台在旧版兼容清单中的下载资产。 */
   asset?: UpdateAsset;
 }
 
@@ -184,7 +184,12 @@ export async function checkForUpdate(): Promise<UpdateInfo | null> {
     if (!semverLess(APP_VERSION, manifest.version)) return null;
     const platform = currentPlatform();
     const asset = platform ? manifest.assets[platform] : undefined;
-    return { latest: manifest.version, url: RELEASES_PAGE, notes: manifest.notes, asset };
+    return {
+      latest: manifest.version,
+      url: RELEASES_PAGE,
+      notes: manifest.notes,
+      asset,
+    };
   }
   // 所有镜像都失败 → 退回 GitHub API（直连成功的网络仍可用）。
   return checkViaGitHubApi();
