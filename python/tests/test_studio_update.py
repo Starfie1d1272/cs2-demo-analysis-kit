@@ -133,3 +133,15 @@ def test_managed_storage_override_cannot_alias_program_directory(tmp_path, monke
     assert studio_update.managed_userdata(safe, override=safe) == safe.resolve()
     with pytest.raises(ValueError, match="不能相互包含"):
         studio_update.managed_userdata(safe, override=install / "_internal" / "userdata")
+
+
+def test_unverifiable_install_record_never_falls_back_to_portable_storage(tmp_path, monkeypatch):
+    monkeypatch.setattr(studio_update.sys, "platform", "win32")
+    monkeypatch.setattr(studio_update.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(
+        studio_update,
+        "studio_install_info",
+        lambda *a, **k: ManagedInstallInfo(False, "registry_unavailable"),
+    )
+    with pytest.raises(ValueError, match="安装记录无法读取"):
+        studio_update.managed_userdata(tmp_path)

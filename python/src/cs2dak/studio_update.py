@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import sys
-from functools import partial
 from pathlib import Path
 
 from cs2dak import __version__
@@ -11,7 +10,6 @@ from cs2dak.update_verify import parse_studio_installer_manifest
 from cs2dak.uploader_update import (
     UploaderUpdateCoordinator,
     detect_managed_install,
-    read_inno_uninstall_record,
 )
 
 STUDIO_APP_ID = "{FCC65984-6FD6-4003-96FF-7029F2376C83}"
@@ -27,11 +25,33 @@ STUDIO_MANIFEST_PAIRS = tuple(
 )
 
 
+def _read_studio_install_record() -> tuple[str | None, str | None]:
+    import winreg
+
+    try:
+        handle = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            STUDIO_UNINSTALL_KEY,
+            0,
+            winreg.KEY_READ | winreg.KEY_WOW64_64KEY,
+        )
+    except FileNotFoundError:
+        return None, None
+    with handle:
+        app_path = winreg.QueryValueEx(handle, "Inno Setup: App Path")[0]
+        version = winreg.QueryValueEx(handle, "DisplayVersion")[0]
+        if not isinstance(app_path, str) or not Path(app_path).is_absolute():
+            raise OSError("Invalid Studio installation path")
+        if not isinstance(version, str) or not version:
+            raise OSError("Invalid Studio installation version")
+        return app_path, version
+
+
 def studio_install_info(userdata: Path, *, channel: str | None = None):
     return detect_managed_install(
         userdata,
         channel=channel,
-        registry_reader=partial(read_inno_uninstall_record, STUDIO_UNINSTALL_KEY),
+        registry_reader=_read_studio_install_record,
     )
 
 
@@ -42,6 +62,8 @@ def managed_userdata(default: Path, *, override: Path | None = None) -> Path | N
     info = studio_install_info(
         default, channel="stable"
     )  # RC installs also keep data outside runtime
+    if info.reason == "registry_unavailable":
+        raise ValueError("DAK Studio 安装记录无法读取或验证；请先修复安装，避免写入程序目录")
     if not info.managed or info.install_dir is None:
         return None
 
