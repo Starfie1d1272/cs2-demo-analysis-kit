@@ -15,6 +15,7 @@ $old = Join-Path $root '旧版根目录/dak-studio'
 $library = Join-Path $old 'userdata'
 New-Item -ItemType Directory -Force "$library/demos", "$old/assets", "$old/cache", "$old/updates" | Out-Null
 Set-Content -LiteralPath "$old/keep.txt" -Value 'foreign file'
+Set-Content -LiteralPath "$old/dak-studio.exe" -Value 'unowned placeholder'
 Set-Content -LiteralPath "$library/demos/demo.zip" -Value 'original ZIP'
 Set-Content -LiteralPath "$old/assets/keep.dat" -Value 'original asset'
 Set-Content -LiteralPath "$old/cache/keep.dat" -Value 'original cache'
@@ -31,13 +32,13 @@ function Assert-Fixture {
         if ((Get-FileHash -LiteralPath $file).Hash -ne $before[$file]) { throw "Changed original: $file" }
     }
 }
-function Setup($exe, $directory, $logName, $expected, [string[]]$extra = @()) {
+function Setup($exe, $directory, $logName, $expected, [string[]]$extra = @(), $guardLog = $true) {
     $log = Join-Path $root $logName
     $arguments = @('/VERYSILENT','/SP-','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$directory`"","/LOG=`"$log`"") + $extra
     $proc = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
     if (!$proc.WaitForExit(120000)) { throw "Installer timed out: $log" }
     if (($proc.ExitCode -eq 0) -ne $expected) { throw "Unexpected exit $($proc.ExitCode) in $log" }
-    if (!$expected -and ((Get-Content -LiteralPath $log -Raw) -notmatch 'directory.rejected')) {
+    if (!$expected -and $guardLog -and ((Get-Content -LiteralPath $log -Raw) -notmatch 'directory.rejected')) {
         throw "Expected guard did not block the installer: $log"
     }
 }
@@ -54,6 +55,7 @@ New-ItemProperty -Path $key -Name 'DisplayVersion' -Value '0.1.0' -PropertyType 
 Setup $Installer $old 'stale-owner-rejected.log' $false
 Remove-Item -LiteralPath $key
 Setup $Installer $old 'old-runtime-rejected.log' $false
+Setup $Installer ([IO.Path]::GetPathRoot($root)) 'drive-root-rejected.log' $false @() $false
 Setup $Installer $target 'custom-first.log' $true @("/DAK_DATA_DIR=`"$library`"")
 if ((Get-ItemPropertyValue $storageKey UserdataPath) -ne $library) { throw 'Explicit prior library was not retained' }
 if (!(Test-Path "$target/_internal/bin/cs2df.exe") -or !(Test-Path "$target/_internal/studio_web/index.html")) { throw 'Incomplete runtime' }
@@ -78,6 +80,23 @@ if ((Get-Content "$target/unmanaged.txt") -ne 'preserve non-install files') { th
 Assert-Fixture
 Setup $Installer $target 'downgrade-rejected.log' $false
 $uninstaller = (Get-ChildItem "$target/unins*.exe" -File).FullName
+# Substitute an existing owned resource subtree with a junction before uninstall.
+$owned = Join-Path $target '_internal/studio_web'
+$savedOwned = Join-Path $root 'owned-web-restore'
+Move-Item -LiteralPath $owned -Destination $savedOwned
+$outside = Join-Path $root 'uninstall-external'
+New-Item -ItemType Directory -Path $outside | Out-Null
+Set-Content -LiteralPath "$outside/index.html" -Value 'external sentinel'
+$sentinelHash = (Get-FileHash -LiteralPath "$outside/index.html").Hash
+New-Item -ItemType Junction -Path $owned -Target $outside | Out-Null
+$rejected = Start-Process $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LOG=`"$root/uninstall-junction-rejected.log`"" -Wait -PassThru
+if ($rejected.ExitCode -eq 0 -or !(Test-Path $key) -or !(Test-Path "$target/dak-studio.exe") -or
+    !(Test-Path "$outside/index.html") -or (Get-FileHash -LiteralPath "$outside/index.html").Hash -ne $sentinelHash) {
+    throw 'Uninstall traversed an unowned junction or removed active installation'
+}
+cmd /c rmdir "$owned"
+if ($LASTEXITCODE -ne 0 -or (Test-Path $owned)) { throw 'Failed to remove uninstall fixture junction' }
+Move-Item -LiteralPath $savedOwned -Destination $owned
 $proc = Start-Process $uninstaller -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
 if ($proc.ExitCode -ne 0 -or (Test-Path $key) -or (Test-Path "$target/dak-studio.exe") -or !(Test-Path "$target/unmanaged.txt")) {
     throw 'Uninstall did not honor Inno ownership'

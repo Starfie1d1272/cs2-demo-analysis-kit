@@ -148,7 +148,7 @@ begin
   if (ManagedApplicationDirectory() = '') and not UpdateMode then begin
     LibraryPage := CreateInputDirPage(wpSelectDir,
       '保留原资料库', '首次安装保留默认位置；从旧版迁移时选择旧版「数据管理」显示的资料库路径。',
-      '先退出所有旧版 Studio。安装器不会移动、删除或覆盖原资料。',
+      '先退出所有旧版 Studio。交接后只从新版入口使用此资料库，原版不识别新版锁。安装器不会移动、删除或覆盖原资料。',
       False, '');
     LibraryPage.Add('资料库路径：');
     if ExplicitUserdata <> '' then
@@ -171,12 +171,26 @@ begin
   Log('DAK installer exit.lastStage=' + InstallStage);
 end;
 
+function GetFileAttributesW(Name: String): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
 function HasContents(const Dir: String): Boolean;
 var
   Entry: TFindRec;
+  Attributes, ErrorCode: Cardinal;
 begin
-  Result := False;
+  // Absence is different from access denied or failure to enumerate.
+  Result := True;
+  Attributes := GetFileAttributesW(Dir);
+  if Attributes = $FFFFFFFF then begin
+    ErrorCode := DLLGetLastError;
+    Result := (ErrorCode <> 2) and (ErrorCode <> 3);
+    Exit;
+  end;
+  if ((Attributes and $10) = 0) or ((Attributes and $400) <> 0) then
+    Exit;
   if FindFirst(AddBackslash(Dir) + '*', Entry) then begin
+    Result := False;
     try
       repeat
         if (Entry.Name <> '.') and (Entry.Name <> '..') then begin
@@ -207,23 +221,23 @@ end;
 
 function HasReparseParent(const Dir: String): Boolean;
 var
-  Probe, Parent, Leaf: String;
-  Entry: TFindRec;
+  Probe, Parent: String;
+  Attributes, ErrorCode: Cardinal;
 begin
   Result := False;
   Probe := NormalizedDir(Dir);
   Parent := ExtractFileDir(Probe);
   while (Parent <> '') and (CompareText(Parent, Probe) <> 0) do begin
-    Leaf := ExtractFileName(Probe);
-    if (Leaf <> '') and FindFirst(AddBackslash(Parent) + Leaf, Entry) then begin
-      try
-        if (Entry.Attributes and $400) <> 0 then begin
-          Result := True;
-          Exit;
-        end;
-      finally
-        FindClose(Entry);
+    Attributes := GetFileAttributesW(Probe);
+    if Attributes = $FFFFFFFF then begin
+      ErrorCode := DLLGetLastError;
+      if (ErrorCode <> 2) and (ErrorCode <> 3) then begin
+        Result := True;
+        Exit;
       end;
+    end else if ((Attributes and $400) <> 0) or ((Attributes and $10) = 0) then begin
+      Result := True;
+      Exit;
     end;
     Probe := Parent;
     Parent := ExtractFileDir(Probe);
@@ -234,8 +248,9 @@ function HasReparseDescendant(const Dir: String): Boolean;
 var
   Entry: TFindRec;
 begin
-  Result := False;
+  Result := True; // Fail closed if this existing directory cannot be enumerated.
   if FindFirst(AddBackslash(Dir) + '*', Entry) then begin
+    Result := False;
     try
       repeat
         if (Entry.Name <> '.') and (Entry.Name <> '..') then begin
@@ -272,6 +287,48 @@ begin
   end;
 end;
 
+function IsProgramRoot(const Dir: String): Boolean;
+var
+  Normal, Parent: String;
+begin
+  Normal := NormalizedDir(Dir);
+  Parent := ExtractFileDir(Normal);
+  Result := (Parent = '') or (CompareText(Normal, Parent) = 0);
+end;
+
+function HasOwnedUninstaller(const Dir: String): Boolean;
+var
+  Raw, Exe, Name: String;
+begin
+  Result := False;
+  if not RegQueryStringValue(HKCU64, '{#UninstallKey}', 'UninstallString', Raw) then
+    Exit;
+  Exe := RemoveQuotes(Trim(Raw));
+  Name := ExtractFileName(Exe);
+  if (CompareText(ExtractFileDir(Exe), NormalizedDir(Dir)) <> 0) or
+     (CompareText(Copy(Name, 1, 5), 'unins') <> 0) or
+     (CompareText(ExtractFileExt(Name), '.exe') <> 0) then
+    Exit;
+  Result := FileExists(Exe) and FileExists(ChangeFileExt(Exe, '.dat'));
+end;
+
+function InitializeUninstall(): Boolean;
+var
+  Target: String;
+begin
+  Target := NormalizedDir(ExpandConstant('{app}'));
+  Result := False;
+  if IsProgramRoot(Target) or HasReparseParent(Target) then begin
+    Log('DAK uninstall.directory.rejected: unsafe application root');
+  end else if HasReparseDescendant(Target) then begin
+    Log('DAK uninstall.directory.rejected: unverifiable application subtree');
+  end else
+    Result := True;
+  if not Result then
+    SuppressibleMsgBox('程序目录含链接或无法安全验证，已停止卸载。请保留资料并修复目录后再试。',
+      mbError, MB_OK, IDOK);
+end;
+
 function ValidateDirectory(): String;
 var
   PreviousDir: String;
@@ -280,11 +337,16 @@ var
   Target, DataDir: String;
 begin
   Result := '';
-  Target := RemoveBackslashUnlessRoot(ExpandFileName(WizardDirValue));
+  Target := NormalizedDir(WizardDirValue);
+  if IsProgramRoot(Target) or HasReparseParent(Target) then begin
+    Result := '请选择独立的程序目录，不能使用磁盘根目录、系统联接或无法验证的路径。';
+    Exit;
+  end;
   if RegKeyExists(HKCU64, '{#UninstallKey}') then begin
     if not RegQueryStringValue(HKCU64, '{#UninstallKey}', 'Inno Setup: App Path', PreviousDir) or
        (Trim(PreviousDir) = '') or not DirExists(PreviousDir) or
-       not FileExists(AddBackslash(PreviousDir) + 'dak-studio.exe') then begin
+       not FileExists(AddBackslash(PreviousDir) + 'dak-studio.exe') or
+       not HasOwnedUninstaller(PreviousDir) then begin
       Result := '已有安装记录无法验证，请先通过 Windows 设置修复或卸载原安装，勿覆盖未知目录。';
       Exit;
     end;
