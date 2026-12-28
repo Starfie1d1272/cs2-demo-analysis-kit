@@ -47,6 +47,7 @@ jobs:
 
   release:
     name: Publish stable desktop release
+    environment: desktop-release
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -109,7 +110,8 @@ jobs:
         run: |
           export VERSION="${RELEASE_TAG#v}"
           node scripts/gen-update-manifest.mjs "$VERSION" "dist/dak-studio-windows-${VERSION}.zip" \
-            dist/latest-v2.json --notes-file dist/changelog-notes.txt
+            dist/latest-v2.json --notes-file dist/changelog-notes.txt \
+            --windows-installer "dist/DAK-Studio-Setup-${VERSION}.exe"
           node - <<'NODE'
           const fs = require('node:fs');
           const crypto = require('node:crypto');
@@ -132,6 +134,16 @@ jobs:
           const update = require('./dist/latest-v2.json');
           const install = require('./dist/install-manifest.json');
           const runtime = update.assets.windows;
+          const setup = update.assets.windowsInstaller;
+          const packagedSetup = asset(`DAK-Studio-Setup-${version}.exe`);
+          if (setup?.platform !== 'windows-x64' || setup.name !== packagedSetup.name ||
+              setup.size !== packagedSetup.size || setup.sha256 !== packagedSetup.sha256 ||
+              setup.urls[0] !== packagedSetup.urls[0] || setup.urls[1] !== packagedSetup.urls[1]) {
+            throw new Error('Studio signed installer metadata does not match the packaged runtime');
+          }
+          const normalizedSetup = { ...setup };
+          install.windowsInstaller = normalizedSetup;
+          fs.writeFileSync('dist/install-manifest.json', JSON.stringify(install, null, 2) + '\n');
           if (update.schemaVersion !== 'cs2-demo-analysis-kit/update-2' ||
               update.version !== version || install.appVersion !== version ||
               !runtime.size || !runtime.sha256 ||
@@ -141,6 +153,19 @@ jobs:
             throw new Error('Studio runtime manifests disagree');
           }
           NODE
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.15.2'
+          enable-cache: true
+
+      - name: Sign Studio update manifest (Ed25519)
+        env:
+          STUDIO_UPDATE_SIGNING_KEY: ${{ secrets.STUDIO_UPDATE_SIGNING_KEY }}
+        run: |
+          uv run --project python --frozen python scripts/sign-update-manifest.py \
+            dist/latest-v2.json dist/latest-v2.json.sig \
+            --key-env STUDIO_UPDATE_SIGNING_KEY --verify-public-key "$(cat dist/studio-update-public-key.txt)"
 
       - name: Upload and verify versioned R2 assets
         env:
@@ -157,7 +182,7 @@ jobs:
           runtime="dak-studio-windows-${version}.zip"
 
           for name in "$runtime" "dak-studio-windows-${version}-full.zip" "DAK-Studio-Setup-${version}.exe" \
-            install-manifest.json latest-v2.json; do
+            install-manifest.json latest-v2.json latest-v2.json.sig; do
             cache="public, max-age=31536000, immutable"
             disposition=()
             case "$name" in
@@ -165,15 +190,16 @@ jobs:
               *.dmg) type=application/x-apple-diskimage ;;
               *.exe) type=application/vnd.microsoft.portable-executable ;;
               *.json) type=application/json ;;
+              *.sig) type=text/plain ;;
             esac
             case "$name" in
-              latest-v2.json) cache="public, max-age=300" ;;
+              latest-v2.json|latest-v2.json.sig) cache="public, max-age=300" ;;
             esac
             aws s3 cp "dist/$name" "$prefix/$name" --endpoint-url "$R2_ENDPOINT" \
               --content-type "$type" --cache-control "$cache" "${disposition[@]}"
           done
 
-          for name in "$runtime" install-manifest.json latest-v2.json; do
+          for name in "$runtime" install-manifest.json latest-v2.json latest-v2.json.sig; do
             aws s3 cp "$prefix/$name" "$RUNNER_TEMP/r2-asset" --endpoint-url "$R2_ENDPOINT"
             cmp "dist/$name" "$RUNNER_TEMP/r2-asset"
           done
@@ -183,11 +209,11 @@ jobs:
           cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
           ### 已安装用户
 
-          Windows 用户可以在 Studio 内检查更新。0.8.5 及更早版本，或已安装同一数字版本 RC 的用户，请先关闭 Studio，下载本页安装器并选择原安装目录。安装器保留资料库和资产。
+          Windows 正式安装版会在启动时验证并自动安装更新。旧联网安装器或便携版用户，请在旧版「数据管理」记下资料库路径并退出，运行新版安装器，选择新的程序目录及原资料库路径。交接后只从新版入口使用该资料库，旧版不识别新版的资料库锁。旧文件不会移动或覆盖。
 
           ### Windows · DAK Studio
 
-          - 联网安装：运行 `DAK-Studio-Setup-<version>.exe`，选择安装目录后下载运行时、赛事与地图数据。
+          - 标准安装：运行 `DAK-Studio-Setup-<version>.exe`。安装器自带完整运行时；赛事和地图数据由 Studio 按需取得。
           - 便携使用：解压 `dak-studio-windows-<version>-full.zip`。包内含运行时和 Cologne Major 2026 赛事资料，缺失的碰撞几何按需下载。
           - 仅运行时：`dak-studio-windows-<version>.zip` 供手动安装和排查。
 
@@ -215,6 +241,7 @@ jobs:
             dist/*.exe
             dist/install-manifest.json
             dist/latest-v2.json
+            dist/latest-v2.json.sig
           body_path: ${{ runner.temp }}/release-notes.md
 
   promote:
@@ -263,7 +290,7 @@ jobs:
         run: |
           version="${RELEASE_TAG#v}"
           mkdir -p "$RUNNER_TEMP/r2" "$RUNNER_TEMP/gh"
-          for name in "DAK-Studio-Setup-${version}.exe" install-manifest.json latest-v2.json; do
+          for name in "DAK-Studio-Setup-${version}.exe" install-manifest.json latest-v2.json latest-v2.json.sig; do
             curl -fsSL --retry 5 --retry-all-errors "$R2_PUBLIC_BASE/releases/$RELEASE_TAG/$name" -o "$RUNNER_TEMP/r2/$name"
             curl -fsSL --retry 5 --retry-all-errors \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$name" -o "$RUNNER_TEMP/gh/$name"
@@ -301,6 +328,7 @@ jobs:
           }
 
           publish_manifest "$RUNNER_TEMP/r2/install-manifest.json" install-manifest.json
+          publish_manifest "$RUNNER_TEMP/r2/latest-v2.json.sig" latest-v2.json.sig text/plain
           publish_manifest "$RUNNER_TEMP/r2/latest-v2.json" latest-v2.json
 
       - name: Promote release to GitHub latest

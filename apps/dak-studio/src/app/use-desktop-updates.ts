@@ -22,7 +22,7 @@ export function useDesktopUpdates({ onError }: { onError: (message: string) => v
       const info = bridge.checked ? bridge.update : await checkForUpdate();
       if (!mounted.current || id !== request.current) return;
       setUpdate(info);
-      if (!info) {
+      if (!info && bridge.current !== false) {
         setShowLatestMsg(true);
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => setShowLatestMsg(false), 3000);
@@ -37,8 +37,11 @@ export function useDesktopUpdates({ onError }: { onError: (message: string) => v
 
   useEffect(() => {
     mounted.current = true;
-    if (window.pywebview?.api) void doCheckUpdate();
+    const checkWhenReady = () => void doCheckUpdate();
+    if (window.pywebview?.api) checkWhenReady();
+    else window.addEventListener('pywebviewready', checkWhenReady, { once: true });
     return () => {
+      window.removeEventListener('pywebviewready', checkWhenReady);
       mounted.current = false;
       request.current++;
       if (timer.current) clearTimeout(timer.current);
