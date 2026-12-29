@@ -57,11 +57,12 @@ Changesets 管理的公共包；Changesets 显式关闭 private package versioni
    git commit -am "chore(release): 0.2.0"
    ```
 
-5. 版本 PR 合并到 `main` 后自动发版，无需手动打 tag：
+5. 版本 PR 合并到 `main` 后，在该提交的 CI 成功时自动发版，无需手动打 tag：
 
-   `auto-release-desktop.yml` 读取根 `package.json` 版本并与上一提交对比，版本未递增则直接
-   跳过；递增则校验版本同步与 Changelog，在**精确合并提交**上创建 `vX.Y.Z` annotated tag
-   并触发 `release.yml`。`release.yml` 按 `build` → `release` → `promote` 三段执行：
+   `auto-release-desktop.yml` 对比通过 CI 的**精确合并提交**与上一提交的根版本。
+   未递增则跳过。两个 TypeScript 检查实际通过后，校验版本同步与 Changelog，在同一提交上
+   创建 `vX.Y.Z` annotated tag 并调用 `release.yml`。手动重试也须通过同一主干 CI 门禁；
+   `release.yml` 先校验来源，再按 `build` → `release` → `promote` 执行：
 
    - `build`（`Release` 与 `Desktop RC` 共用的 `_desktop-build.yml`，macOS / Windows runner）：
      构建 DAK Studio 的 `dak-studio-X.Y.Z.dmg`、`DAK-Studio-Setup-X.Y.Z.exe`、

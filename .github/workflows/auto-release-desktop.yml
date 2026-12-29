@@ -1,15 +1,18 @@
 name: Auto release desktop
 
-# 桌面版本 PR 合并到 main 后，若根 package.json 版本严格递增且对应 tag 指向本提交，
+# 同一 main 提交的 CI 成功后，若根 package.json 版本严格递增且对应 tag 指向本提交，
 # 则在精确提交上补 tag 并复用 Release 工作流发版；GITHUB_TOKEN 推送的 tag
 # 不会递归触发 push 事件，因此直接 workflow_call 而非依赖 tag 触发。
 # stable 指针的串行锁由 release.yml 单独持有，这里只串行化 detect 决策。
 
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
 
 permissions:
+  actions: read
   contents: write
 
 concurrency:
@@ -20,6 +23,11 @@ concurrency:
 jobs:
   detect:
     name: Detect desktop version
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     outputs:
       should_release: ${{ steps.detect.outputs.should_release }}
@@ -28,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -38,7 +46,8 @@ jobs:
       - name: Decide and create release tag
         id: detect
         env:
-          TARGET_SHA: ${{ github.sha }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version)')"
@@ -65,6 +74,9 @@ jobs:
             exit 0
           fi
 
+          [[ "$(git rev-parse HEAD)" == "$TARGET_SHA" ]]
+          git merge-base --is-ancestor "$TARGET_SHA" origin/main
+          node scripts/verify-main-ci.mjs "$TARGET_SHA"
           node scripts/check-desktop-release-ready.mjs --version "${version}"
 
           if [[ "$(jq -r '.action' <<<"$decision")" == create-tag ]]; then

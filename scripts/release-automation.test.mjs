@@ -135,7 +135,7 @@ test("stable promotion lock is held only by release.yml and latest is promoted l
   const promoteLatest = release.indexOf('gh release edit "$RELEASE_TAG" --latest');
   assert.ok(makeLatest > -1, "release.yml must not mark the new release latest on creation");
   assert.ok(promoteJob > makeLatest, "promote job runs after the release job creates the GitHub Release");
-  assert.match(release.slice(promoteJob), /needs: release/);
+  assert.match(release.slice(promoteJob), /needs: \[source, release\]/);
   assert.ok(publishManifests > promoteJob, "stable manifests are published by the promote job");
   assert.ok(promoteLatest > publishManifests, "GitHub latest is promoted after stable manifests are published");
   assert.ok(!release.includes("uploader-manifest.json"), "Studio release.yml must not overwrite Uploader manifests");
