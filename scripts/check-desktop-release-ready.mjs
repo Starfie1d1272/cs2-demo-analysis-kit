@@ -63,7 +63,7 @@ export function checkDesktopReleaseReady(root, expectedVersion) {
     problems.push(`根 package.json version 为 ${version}，与期望 ${expectedVersion} 不一致`);
   }
 
-  const unsynced = planVersionSync(root, version).map((edit) => edit.rel);
+  const unsynced = planVersionSync(root, version).map((edit) => edit.rel.replaceAll('\\', '/'));
   if (unsynced.length > 0) {
     problems.push(`以下文件尚未同步到 ${version}：${unsynced.join(', ')}`);
   }
